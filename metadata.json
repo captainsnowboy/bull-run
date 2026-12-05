@@ -1,0 +1,6 @@
+{
+  "name": "BULL RUN",
+  "description": "A fast, bright 2.5D side-view runner game for BULL ON CANTON.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

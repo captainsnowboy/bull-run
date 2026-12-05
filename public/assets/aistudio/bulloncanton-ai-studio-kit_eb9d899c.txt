@@ -1,0 +1,363 @@
+================================================================
+BULL ON CANTON - AI STUDIO KIT (all docs in one file)
+Start with START_HERE.md below, then the docs in order.
+Images (bull-run, bull-jump, bull-duck, bull-hit, bear-roar,
+bear-leap .webp) are uploaded separately as image attachments.
+================================================================
+
+================================================================
+FILE: START_HERE.md
+================================================================
+
+# START HERE (read this first, then every file listed below, in order)
+
+You are building a NEW, separate browser game for the memecoin project BULL ON CANTON. This zip contains everything you need: the brief, the rules, the step-by-step prompts, and the art.
+
+## What to do
+1. Read `docs/00-project-brief.md` (what the game is, hard rules, tech).
+2. Read `docs/01-art-and-data.md` (how the sprite sheets and clips.json work).
+3. Read `docs/02-roadmap.md` (the 6 steps, in order).
+4. Extract `public/assets/game3d/` into the project (keep the same folder path).
+5. Do ONLY `docs/03-step1-performance-and-reactions.md` now. Do not start any later step.
+6. When Step 1 is built, report each acceptance item as PASS or FAIL with what you saw, and wait for my next instruction.
+
+## Rules for you
+- Do not redraw, recolor, recompress or replace any art. Use the sheets as they are.
+- Never crossfade or blend two clips. Switch clips instantly.
+- Read clips.json for every size, fps and anchor. Do not hardcode those numbers.
+- If something in the files is unclear or conflicts, say so instead of guessing.
+
+================================================================
+FILE: docs/00-project-brief.md
+================================================================
+
+# Project brief: BULL ON CANTON side-view runner
+
+## The game
+A side-view endless runner. A bull-headed trader in a black suit rides a bucking bronze bull, running to the RIGHT, rodeo style: one fist on a bull rope, the other arm up waving a green handkerchief. Obstacles come from the right. The player jumps or ducks. If hit, the rider is thrown off, and a bear catches him. Feel: fast, readable, a bit funny, like a mobile runner (Subway Surfers-like polish) but in strict side view.
+
+## Setting (later steps)
+Daylight Wall Street is the default look. Night, Storm and Dawn are optional locations (palette swaps). Features planned: Daily Run (seeded), Charge (a short speed burst), a bear chase, a short Poke intro (once per session, skippable), and sound with a mute button.
+
+## Hard rules
+- No wallet connection, no account, no sign-in.
+- No real prices on billboards. No real institution logos or names.
+- Never use words like "earn", "yield" or "staking", and never imply ownership or returns. Footer disclaimer: "independent community meme, not affiliated".
+- Mobile first: iPhone Safari and mid-range Android. Use svh/lvh, touch-action: none, pointer events, no page scroll or bounce while playing.
+- Performance gate: at least 55 FPS average on a mid-range phone, shown by an on-screen overlay.
+- This is a separate project from the live website game. Do not touch or reference the old 2D game.
+
+## Tech
+Vite + React + Tailwind. The game itself is plain Canvas 2D (no Three.js, no 3D). Fixed-timestep simulation at 60 Hz with interpolated drawing. Web Audio for sound later. Put game rules (spawning, collisions, scoring, seeds) in a pure module with no DOM access, so every mode shares the same rules.
+
+## Publishing (later)
+The new game is published at /play-next/. The classic game stays available at /play-classic/.
+
+================================================================
+FILE: docs/01-art-and-data.md
+================================================================
+
+# Art and data
+
+All art is in `public/assets/game3d/`. It is final. Do not redraw, recolor or recompress it.
+
+| File | Frames | Grid | Plays | FPS |
+|---|---|---|---|---|
+| bull-run.webp | 28 | 7 cols | loops | 18 |
+| bull-duck.webp | 21 | 7 cols | loops | 18 |
+| bull-jump.webp | 28 | 7 cols | once | 18 |
+| bull-hit.webp | 28 | 7 cols | once (rider thrown off, handkerchief flies away) | 18 |
+| bear-leap.webp | 30 | 6 cols | once | 24 |
+| bear-roar.webp | 14 | 6 cols | loops | 12 |
+
+## How to read a sheet
+Sheets are grids read left to right, top to bottom. Each cell is fw x fh pixels. Frame i is at column i % cols, row floor(i / cols). The sheets have transparency.
+
+## clips.json
+For each clip: file, frames, cols, fw, fh, fps, loop, anchor [x, y] and bottoms[].
+- anchor: the ground-contact point in cell pixels. All four BULL clips share one reference point, so draw every bull clip with its anchor on the same screen point and the bull never jumps between clips. For the bear, the anchor is the feet point.
+- bottoms[i]: the lowest opaque pixel of frame i, in cell pixels.
+- liftAt(i) = anchor.y - bottoms[i] (in cell px; multiply by the draw scale). It is how high the bull is above the ground in frame i. Use it for jump collision.
+
+## Important
+The bull and the rider are ONE image. There is no rider rig and no separate rider layer. Never crossfade two clips (that creates a ghost rider); switch instantly.
+
+================================================================
+FILE: docs/02-roadmap.md
+================================================================
+
+# Roadmap (do the steps in order; only the step I ask for)
+
+1. **Performance gate + reaction layer** on a plain street. Run, jump, duck, hit, bear. (File 03.) <- DO THIS NOW
+2. **Daylight Wall Street world.** Layered parallax, real obstacles, palette swaps for Night/Storm/Dawn.
+3. **Gameplay parity.** A shared pure rules module: spawning, difficulty, scoring, Daily Run seed, Charge. Same rules for every mode.
+4. **Poke intro.** Short, once per session, skippable, built after the world and reactions.
+5. **Sound.** Web Audio, a clear mute button, nothing autoplays before a user gesture.
+6. **Real-phone playtest, then publish** as /play-next/ with the classic game kept at /play-classic/.
+
+Not in the plan: a leaderboard (later, separate), wallets, accounts.
+
+================================================================
+FILE: docs/03-step1-performance-and-reactions.md
+================================================================
+
+# STEP 1 — PERFORMANCE GATE + REACTION LAYER (side view, plain street, no world yet)
+
+Use the art in public/assets/game3d/ exactly as it is. Read clips.json for every number.
+
+## Layout
+- yGround = 78% of the viewport height. xA = 30% of the viewport width.
+- Draw scale = (0.40 * viewportHeight) / run.fh, as a tunable constant BULL_H_FRAC = 0.40.
+- Cap devicePixelRatio at 2. Use svh/lvh, touch-action: none and pointer events.
+- Every bull clip is drawn with its anchor on (xA, yGround).
+
+## Plain street (placeholder only)
+A sky gradient, a darker road strip below yGround with scrolling dashed lane marks, and two simple parallax strips of grey blocks. The scroll speed is a variable. No real art yet.
+
+## Loop
+Fixed-timestep simulation at 60 Hz with an accumulator and a spiral cap; draw with interpolation. Decode each sheet once with createImageBitmap. No per-frame allocations. Draw by integer frame index with drawImage.
+
+## States (one state machine)
+1. RUN: the run clip loops at its fps. The street scrolls at the base speed.
+2. JUMP: on tap, Space or ArrowUp, play the jump clip once at fps * JUMP_RATE (default 1.4), then back to RUN. Ignore a new jump while one is playing. Export liftAt(frameIndex) * drawScale for gameplay.
+3. DUCK: while ArrowDown is held, a swipe down is held, or the bottom 35% of the screen is held, show the duck clip, with a 70 ms squash on entry. Back to RUN on release.
+4. HIT: play the hit clip once, with an 80 ms hit-stop freeze at the start, 6 px camera shake for 150 ms, a dust burst at the ground, and the street scroll easing to 0 over 0.4 s. Then hold the last frame for 0.8 s (the caught beat).
+5. BEAR: after the caught beat, bear-leap plays once from the left edge toward the fallen rider, then bear-roar plays. Scale the bear so its height is about 1.0 x the bull's, as a tunable BEAR_SCALE, adjustable live in the debug panel. Then wait for a restart (tap or R) which returns to RUN.
+
+## Collision (test box only, to prove the hit reaction)
+The bull has a hitbox, about 55% of the run clip's width and centered on the anchor. Its vertical extent depends on the state:
+- RUN: from the ground up to the top of the bull's body.
+- DUCK: the lower 60% of that height only.
+- JUMP: lifted by liftAt(frameIndex), so a box can pass under the bull when it is high enough.
+If the test box overlaps the hitbox, switch to HIT immediately. Add a "Show hitbox" toggle. Make the test box height selectable (Low = must jump, High = must duck).
+
+## Debug (?debug=1)
+- FPS overlay: current, average and 1% low, plus frame time in ms.
+- Panel with buttons: Run, Jump, Duck, Hit, Bear, Restart.
+- Sliders: BULL_H_FRAC, yGround, JUMP_RATE, BEAR_SCALE.
+- Toggle: draw the anchor point and the ground line. Toggle: show the hitbox.
+- Button "Spawn test box". It is for testing only: do not build real obstacles, scoring or levels.
+
+## Performance gate
+After 10 seconds in RUN, show a PASS/FAIL line in the overlay: PASS if the average FPS is 55 or more and the 1% low is 45 or more. Print the memory size of the sheets and the device pixel ratio in use. If it fails, lower the DPR to 1.5 and say so.
+
+## Acceptance (report each as PASS or FAIL, with what you saw)
+- The run loop is smooth, with no visible pop at the loop point.
+- Switching run -> jump -> run and run -> duck -> run does not shift the bull's position on screen.
+- The hit plays once, the world stops, the bear arrives, and Restart works.
+- The Low test box can be jumped over; the High test box can be ducked under; hitting either triggers HIT.
+- 55+ FPS average on the phone. Report what the overlay says.
+
+Do NOT build the real world, obstacles, scoring, sound, intro or menus. Those are later steps.
+
+================================================================
+FILE: public/assets/game3d/README.txt
+================================================================
+
+BULL ON CANTON - game art (final clips)
+bull-run.webp   28 frames, 7 cols, loops, 18 fps
+bull-duck.webp  21 frames, 7 cols, loops, 18 fps
+bull-jump.webp  28 frames, 7 cols, plays once, 18 fps
+bull-hit.webp   28 frames, 7 cols, plays once, 18 fps (rider thrown off)
+bear-leap.webp  30 frames, 6 cols, once, 24 fps
+bear-roar.webp  14 frames, 6 cols, loops, 12 fps
+clips.json      all sizes, anchors and per-frame bottoms. Read it; do not hardcode.
+
+================================================================
+FILE: public/assets/game3d/clips.json
+================================================================
+
+{
+ "run": {
+  "file": "bull-run.webp",
+  "frames": 28,
+  "cols": 7,
+  "fw": 297,
+  "fh": 278,
+  "fps": 18,
+  "loop": true,
+  "anchor": [
+   148.5,
+   270.0
+  ],
+  "bottoms": [
+   268,
+   268,
+   260,
+   251,
+   258,
+   271,
+   272,
+   272,
+   272,
+   271,
+   268,
+   270,
+   270,
+   270,
+   269,
+   266,
+   260,
+   244,
+   253,
+   260,
+   272,
+   273,
+   273,
+   272,
+   272,
+   271,
+   269,
+   269
+  ]
+ },
+ "jump": {
+  "file": "bull-jump.webp",
+  "frames": 28,
+  "cols": 7,
+  "fw": 310,
+  "fh": 302,
+  "fps": 18,
+  "loop": false,
+  "anchor": [
+   150.0,
+   302.2
+  ],
+  "bottoms": [
+   296,
+   295,
+   295,
+   295,
+   293,
+   293,
+   292,
+   292,
+   289,
+   273,
+   265,
+   249,
+   234,
+   235,
+   243,
+   248,
+   260,
+   276,
+   285,
+   297,
+   297,
+   297,
+   297,
+   297,
+   296,
+   296,
+   295,
+   293
+  ]
+ },
+ "duck": {
+  "file": "bull-duck.webp",
+  "frames": 21,
+  "cols": 7,
+  "fw": 282,
+  "fh": 221,
+  "fps": 18,
+  "loop": true,
+  "anchor": [
+   141.0,
+   223.5
+  ],
+  "bottoms": [
+   215,
+   216,
+   214,
+   213,
+   212,
+   211,
+   211,
+   211,
+   211,
+   211,
+   210,
+   204,
+   199,
+   205,
+   211,
+   212,
+   213,
+   214,
+   216,
+   216,
+   216
+  ]
+ },
+ "hit": {
+  "file": "bull-hit.webp",
+  "frames": 28,
+  "cols": 7,
+  "fw": 480,
+  "fh": 310,
+  "fps": 18,
+  "loop": false,
+  "anchor": [
+   322.5,
+   309.0
+  ],
+  "bottoms": [
+   282,
+   281,
+   283,
+   293,
+   299,
+   301,
+   305,
+   303,
+   303,
+   302,
+   296,
+   299,
+   302,
+   304,
+   305,
+   305,
+   305,
+   305,
+   305,
+   305,
+   305,
+   305,
+   303,
+   303,
+   303,
+   303,
+   303,
+   303
+  ]
+ },
+ "bear-leap": {
+  "file": "bear-leap.webp",
+  "frames": 30,
+  "cols": 6,
+  "fw": 410,
+  "fh": 328,
+  "fps": 24.0,
+  "loop": false,
+  "anchor": [
+   205.0,
+   326
+  ]
+ },
+ "bear-roar": {
+  "file": "bear-roar.webp",
+  "frames": 14,
+  "cols": 6,
+  "fw": 310,
+  "fh": 328,
+  "fps": 12.0,
+  "loop": true,
+  "anchor": [
+   155.0,
+   326
+  ]
+ },
+ "_note": "Sheets are read left to right, top to bottom. anchor = ground-contact point in cell px (bull clips share one reference, so draw every bull clip with its anchor on the same screen point; for the bear it is the feet point). bottoms[i] = lowest opaque pixel of frame i in cell px. liftAt(i) = anchor.y - bottoms[i]. Bull and rider are one image: no rig. Never crossfade clips; switch instantly."
+}
