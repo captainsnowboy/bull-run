@@ -85,7 +85,7 @@ export function DebugPanel({
 
   const gateLine =
     gate.status === 'measuring'
-      ? `GATE: MEASURING ${gate.elapsedRunSec.toFixed(1)}s / 10.0s`
+      ? `GATE: MEASURING ${gate.elapsedRunSec.toFixed(1)}s / 5.0s`
       : `GATE: ${gate.message}`;
 
   const gapPct = Math.round(gap * 100);

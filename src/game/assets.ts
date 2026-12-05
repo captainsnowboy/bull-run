@@ -135,6 +135,8 @@ export class AssetManager {
   public tier: AssetTier = 'sd';
   public tierReason = 'sd';
   private unavailable = new Set<AssetTier>();
+  /** Called when an on-demand sheet finishes decoding (lets the perf gate re-settle). */
+  public onDecoded: (() => void) | null = null;
 
   private resident = new Map<ClipKey, ResidentEntry>();
   private inFlight = new Map<ClipKey, Promise<void>>();
@@ -298,6 +300,7 @@ export class AssetManager {
           return;
         }
         this.resident.set(key, entry);
+        this.onDecoded?.();
       })
       .catch(() => {
         this.inFlight.delete(key);

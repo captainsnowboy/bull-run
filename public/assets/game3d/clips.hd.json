@@ -2,7 +2,7 @@
  "run": {
   "file": "hd-run.webp",
   "frames": 28,
-  "cols": 7,
+  "cols": 4,
   "fw": 440,
   "fh": 413,
   "fps": 18,
@@ -47,7 +47,7 @@
  "jump": {
   "file": "hd-jump.webp",
   "frames": 28,
-  "cols": 7,
+  "cols": 4,
   "fw": 461,
   "fh": 448,
   "fps": 18,
@@ -92,7 +92,7 @@
  "duck": {
   "file": "hd-duck.webp",
   "frames": 21,
-  "cols": 7,
+  "cols": 3,
   "fw": 417,
   "fh": 328,
   "fps": 18,
@@ -130,7 +130,7 @@
  "stumble": {
   "file": "hd-stumble.webp",
   "frames": 30,
-  "cols": 6,
+  "cols": 3,
   "fw": 672,
   "fh": 358,
   "fps": 18,
@@ -181,7 +181,7 @@
  "swipe": {
   "file": "hd-swipe.webp",
   "frames": 28,
-  "cols": 6,
+  "cols": 4,
   "fw": 604,
   "fh": 360,
   "fps": 15,
@@ -227,7 +227,7 @@
  "bear-run": {
   "file": "hd-bear-run.webp",
   "frames": 24,
-  "cols": 7,
+  "cols": 2,
   "fw": 250,
   "fh": 207,
   "fps": 24,
@@ -272,7 +272,7 @@
  "caught": {
   "file": "hd-caught.webp",
   "frames": 28,
-  "cols": 6,
+  "cols": 4,
   "fw": 672,
   "fh": 359,
   "fps": 15,
@@ -322,7 +322,7 @@
  "caught-hold": {
   "file": "hd-caught-hold.webp",
   "frames": 10,
-  "cols": 7,
+  "cols": 1,
   "fw": 511,
   "fh": 355,
   "fps": 10,

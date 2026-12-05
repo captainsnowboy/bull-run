@@ -205,6 +205,7 @@ export default function App() {
 
     const assets = new AssetManager();
     assetsRef.current = assets;
+    assets.onDecoded = () => perfRef.current.markChange();
 
     const initW = Math.max(
       1,
@@ -284,37 +285,25 @@ export default function App() {
                 if (switched && simRef.current) {
                   replaceClipsManifest(simRef.current, assets.clips);
                   perfRef.current.setTierInfo(assets.tier, assets.tierReason);
+                  perfRef.current.markChange();
                 }
               });
             } else if (action === 'lower_dpr') {
-              dprCapRef.current = 1.5;
+              dprCapRef.current = dprCapRef.current > 2.01 ? 2 : 1.5;
               applyCanvasSize();
+              perfRef.current.markChange();
             }
           }
 
-          // Step 1C Memory Plan: prefetch on-demand clips ahead of need, close after use
-          const timeToBox = getTimeToTestBoxSec(sim);
-          if (timeToBox <= 1.2 || sim.state === 'STUMBLE') {
-            assets.prefetch('stumble');
-          } else if (!sim.testBox.active) {
-            assets.release('stumble');
-          }
-
-          if (sim.gap < 0.45 || sim.state === 'SWIPE') {
-            assets.prefetch('swipe');
-          } else if (sim.gap >= 0.5) {
-            assets.release('swipe');
-          }
-
-          if (
-            sim.gap < 0.25 ||
-            sim.hitsLanded >= 2 ||
-            sim.state === 'CAUGHT' ||
-            sim.state === 'CAUGHT_HOLD'
-          ) {
+          // Preload every reaction sheet right after the core is ready, so a hit never
+          // falls back to a still run frame. fhd keeps caught/caught-hold on demand (RAM).
+          assets.prefetch('stumble');
+          assets.prefetch('swipe');
+          if (assets.tier !== 'fhd' || sim.gap < 0.45 || sim.hitsLanded >= 1 ||
+              sim.state === 'CAUGHT' || sim.state === 'CAUGHT_HOLD') {
             assets.prefetch('caught');
             assets.prefetch('caught-hold');
-          } else if (sim.gap >= 0.4 && sim.hitsLanded < 2) {
+          } else if (sim.gap >= 0.6 && sim.hitsLanded < 1) {
             assets.release('caught');
             assets.release('caught-hold');
           }
@@ -594,10 +583,6 @@ export default function App() {
         break;
       case 'RESTART':
         restartRun(sim);
-        assets.release('stumble');
-        assets.release('swipe');
-        assets.release('caught');
-        assets.release('caught-hold');
         break;
     }
   }, []);
