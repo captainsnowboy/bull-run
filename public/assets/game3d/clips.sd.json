@@ -1,6 +1,6 @@
 {
  "run": {
-  "file": "sd/run.webp",
+  "file": "sd-run.webp",
   "frames": 28,
   "cols": 7,
   "fw": 293,
@@ -42,15 +42,10 @@
    267,
    268
   ],
-  "pxScale": 1.0,
-  "srcClip": "run",
-  "srcFrames": [
-   24,
-   60
-  ]
+  "pxScale": 1.0
  },
  "jump": {
-  "file": "sd/jump.webp",
+  "file": "sd-jump.webp",
   "frames": 28,
   "cols": 7,
   "fw": 307,
@@ -92,15 +87,10 @@
    294,
    292
   ],
-  "pxScale": 1.0,
-  "srcClip": "jump",
-  "srcFrames": [
-   10,
-   54
-  ]
+  "pxScale": 1.0
  },
  "duck": {
-  "file": "sd/duck.webp",
+  "file": "sd-duck.webp",
   "frames": 21,
   "cols": 7,
   "fw": 278,
@@ -135,15 +125,10 @@
    216,
    216
   ],
-  "pxScale": 1.0,
-  "srcClip": "duck",
-  "srcFrames": [
-   43,
-   70
-  ]
+  "pxScale": 1.0
  },
  "stumble": {
-  "file": "sd/stumble.webp",
+  "file": "sd-stumble.webp",
   "frames": 30,
   "cols": 7,
   "fw": 448,
@@ -188,22 +173,17 @@
    234
   ],
   "pxScale": 1.0,
-  "srcClip": "stumble",
-  "srcFrames": [
-   0,
-   46
-  ],
   "next": {
    "clip": "run",
    "frame": 0
   }
  },
  "swipe": {
-  "file": "sd/swipe.webp",
+  "file": "sd-swipe.webp",
   "frames": 28,
   "cols": 7,
   "fw": 403,
-  "fh": 227,
+  "fh": 240,
   "fps": 15,
   "loop": false,
   "mode": "once",
@@ -212,27 +192,27 @@
    222.7
   ],
   "bottoms": [
-   214,
-   218,
-   218,
    223,
    223,
+   224,
+   224,
+   224,
+   224,
+   224,
+   224,
    223,
    222,
-   223,
-   220,
-   219,
-   219,
-   219,
-   219,
-   219,
-   218,
-   214,
-   211,
-   211,
-   211,
-   211,
-   216,
+   221,
+   221,
+   221,
+   221,
+   221,
+   221,
+   221,
+   221,
+   221,
+   221,
+   221,
    223,
    223,
    223,
@@ -242,19 +222,59 @@
    223
   ],
   "pxScale": 1.0,
-  "srcClip": "swipe",
-  "srcFrames": [
-   22,
-   64
-  ],
   "hasBear": true
  },
+ "bear-run": {
+  "file": "sd-bear-run.webp",
+  "frames": 24,
+  "cols": 7,
+  "fw": 167,
+  "fh": 138,
+  "fps": 24,
+  "loop": true,
+  "mode": "loop",
+  "anchor": [
+   84.7,
+   135.3
+  ],
+  "bottoms": [
+   124,
+   125,
+   125,
+   127,
+   131,
+   134,
+   134,
+   134,
+   134,
+   134,
+   134,
+   135,
+   129,
+   123,
+   126,
+   129,
+   133,
+   133,
+   134,
+   134,
+   133,
+   133,
+   124,
+   123
+  ],
+  "pxScale": 1.0,
+  "swipeStart": {
+   "bearFrame": 2,
+   "bearOffsetX_worldUnits": -188
+  }
+ },
  "caught": {
-  "file": "sd/caught.webp",
+  "file": "sd-caught.webp",
   "frames": 28,
   "cols": 7,
   "fw": 448,
-  "fh": 225,
+  "fh": 239,
   "fps": 15,
   "loop": false,
   "mode": "once",
@@ -263,41 +283,36 @@
    214.7
   ],
   "bottoms": [
-   215,
-   215,
-   215,
-   215,
-   215,
+   214,
+   214,
+   214,
    214,
    215,
    214,
+   214,
+   214,
+   215,
    214,
    214,
    214,
    214,
    213,
-   213,
-   213,
-   214,
-   215,
    216,
+   214,
+   216,
+   215,
    218,
-   221,
-   212,
-   213,
+   220,
+   214,
    214,
    215,
    215,
-   215,
-   215,
-   215
+   214,
+   214,
+   214,
+   214
   ],
   "pxScale": 1.0,
-  "srcClip": "caught",
-  "srcFrames": [
-   0,
-   48
-  ],
   "hasBear": true,
   "next": {
    "clip": "caught-hold",
@@ -305,11 +320,11 @@
   }
  },
  "caught-hold": {
-  "file": "sd/caught-hold.webp",
+  "file": "sd-caught-hold.webp",
   "frames": 10,
   "cols": 7,
   "fw": 341,
-  "fh": 228,
+  "fh": 237,
   "fps": 10,
   "loop": false,
   "mode": "pingpong",
@@ -320,8 +335,8 @@
   "bottoms": [
    224,
    224,
-   223,
    224,
+   225,
    224,
    224,
    224,
@@ -330,28 +345,7 @@
    224
   ],
   "pxScale": 1.0,
-  "srcClip": "caught",
-  "srcFrames": [
-   52,
-   70
-  ],
   "hasBear": true
  },
- "bear-run": {
-  "file": "sd/bear-run.webp",
-  "frames": 15,
-  "cols": 5,
-  "fw": 377,
-  "fh": 300,
-  "fps": 12.0,
-  "loop": true,
-  "anchor": [
-   188.5,
-   296.0
-  ],
-  "pxScale": 1.0,
-  "mode": "loop",
-  "suggestedBearScale": 0.55
- },
- "_note": "Two tiers, same clip names and the same WORLD size: a tier only changes sheet pixels. Draw size in css px = (fw / pxScale) * worldScale, so hd and sd look identical on screen, hd is just sharper. anchor = ground-contact point inside a cell (px of that sheet). All bull clips share one ground line and one body centre: put every anchor on the same screen point. bottoms[i] = lowest opaque row of frame i. lift(i) = anchor.y - bottoms[i]. mode: loop | once | pingpong (play forward then backward). next = clip to switch to when this one ends. hasBear = this clip already contains the bear, so hide the separate bear sheet while it plays. Handkerchief is green in the art. Claw gouges in swipe are red on purpose."
+ "_note": "Flat files: <tier>-<clip>.webp. Tiers: fhd (full 1080p-source detail), hd, sd. Same clip names and the same WORLD size in every tier; a tier only changes sheet pixels. pxScale = sheet px per world px (sd=1, hd=1.5, fhd=2.25). Draw size in css px = (fw / pxScale) * worldScale. anchor = ground-contact point inside a cell (sheet px). All clips share one ground line; bull clips share one body centre; bear-run anchor = the bear's feet centre. bottoms[i] = lowest opaque row of frame i; lift(i) = anchor.y - bottoms[i]. mode: loop | once | pingpong. next = clip to switch to when this one ends. hasBear = the clip already contains the bear: hide bear-run while it plays. bear-run.swipeStart: bear-run frame and x offset (WORLD units, left of the bull anchor, same in every tier) that match swipe frame 0. The handkerchief is green in the art. Claw gouges in swipe are red on purpose."
 }

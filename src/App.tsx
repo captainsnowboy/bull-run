@@ -9,7 +9,9 @@ import {
   AssetManager,
   chooseDesiredTier,
   getTierQueryOverride,
+  lowerTier,
 } from './game/assets';
+import type { AssetTier } from './game/types';
 import { PerfTracker } from './game/perf';
 import { RunnerRenderer } from './game/renderer';
 import {
@@ -81,9 +83,9 @@ export default function App() {
   const perfRef = useRef<PerfTracker>(new PerfTracker());
 
   // Step 1C: DPR capped at 2.5 (never left at 1)
-  const dprCapRef = useRef<number>(2.5);
+  const dprCapRef = useRef<number>(3);
   const dprUsedRef = useRef<number>(1);
-  const forceSdAfterGateFailRef = useRef<boolean>(false);
+  const maxTierRef = useRef<AssetTier | null>(null);
   const tierOverrideRef = useRef(getTierQueryOverride());
 
   const inputStateRef = useRef({
@@ -182,7 +184,7 @@ export default function App() {
         const desired = chooseDesiredTier(
           wantPx,
           tierOverrideRef.current,
-          forceSdAfterGateFailRef.current,
+          maxTierRef.current,
         );
         if (desired.tier !== assets.tier) {
           void assets.switchTier(desired.tier, desired.reason).then((switched) => {
@@ -218,7 +220,7 @@ export default function App() {
     const initialTierChoice = chooseDesiredTier(
       estRunW * initDpr,
       tierOverrideRef.current,
-      false,
+      null,
     );
 
     assets
@@ -275,9 +277,10 @@ export default function App() {
               assets.tier,
               dprCapRef.current,
             );
-            if (action === 'fallback_sd') {
-              forceSdAfterGateFailRef.current = true;
-              void assets.switchTier('sd', 'gate fallback').then((switched) => {
+            if (action === 'fallback_tier') {
+              const lower = lowerTier(assets.tier) ?? 'sd';
+              maxTierRef.current = lower;
+              void assets.switchTier(lower, 'gate fallback').then((switched) => {
                 if (switched && simRef.current) {
                   replaceClipsManifest(simRef.current, assets.clips);
                   perfRef.current.setTierInfo(assets.tier, assets.tierReason);

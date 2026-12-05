@@ -6,7 +6,7 @@ const GATE_DURATION_SEC = 10.0;
 const GATE_MIN_AVG_FPS = 55;
 const GATE_MIN_LOW1_FPS = 45;
 
-export type GateFallbackAction = 'none' | 'fallback_sd' | 'lower_dpr';
+export type GateFallbackAction = 'none' | 'fallback_tier' | 'lower_dpr';
 
 /**
  * Zero-allocation performance tracker and 10-second RUN performance gate.
@@ -118,7 +118,7 @@ export class PerfTracker {
         }
 
         // First fallback: hd -> sd
-        if (currentTier === 'hd' && !this.fellBackToSd) {
+        if (currentTier !== 'sd') {
           this.fellBackToSd = true;
           this.gateCount = 0;
           this.gateElapsedSec = 0;
@@ -127,10 +127,10 @@ export class PerfTracker {
             elapsedRunSec: 0,
             avgFps,
             low1Fps,
-            fallbackApplied: 'hd -> sd',
-            message: `FAIL on hd (${avgFps.toFixed(1)} avg) — fell back to sd, re-testing`,
+            fallbackApplied: `${currentTier} -> lower`,
+            message: `FAIL on ${currentTier} (${avgFps.toFixed(1)} avg) — dropping a tier, re-testing`,
           };
-          return 'fallback_sd';
+          return 'fallback_tier';
         }
 
         // Second fallback: lower DPR cap to 1.5

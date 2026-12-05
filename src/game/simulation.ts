@@ -22,9 +22,9 @@ export const MAX_SUBSTEPS = 5;
 
 export const DEFAULT_SIM_CONFIG: SimConfig = {
   bullHFrac: 0.4,
-  yGroundFrac: 0.78,
+  yGroundFrac: 0.84,
   jumpRate: 1.4,
-  bearScale: 0.55, // Step 1C: bear-run matches bears inside swipe/caught clips
+  bearScale: 1.0, // bear-run is built at the same world scale as every bull clip
   baseScrollSpeedPx: 1216,
   hitGapCost: 0.3,
 };
@@ -297,18 +297,21 @@ export function getBullAnchorX(sim: SimulationState, alpha = 1): number {
  */
 export function getBearChaseX(sim: SimulationState, alpha = 1): number {
   const bullAnchorX = getBullAnchorX(sim, alpha);
-  const bullWidthPx = clipWorldW(sim.clips.run) * getDrawScale(sim);
+  const ws = getDrawScale(sim);
+  const bullWidthPx = clipWorldW(sim.clips.run) * ws;
   const interpGap = sim.prevGap + (sim.gap - sim.prevGap) * alpha;
-  return bullAnchorX - bullWidthPx * 0.5 - interpGap * bullWidthPx * 1.5;
+  // The bear sits at the swipe start offset once inside claw range (gap <= 0.30),
+  // so the hand-off to the swipe clip has no position pop.
+  const swipeOff = (sim.clips['bear-run'].swipeStart?.bearOffsetX_worldUnits ?? -188) * ws;
+  const extra = Math.max(0, interpGap - CLAW_TRIGGER_GAP);
+  return bullAnchorX + swipeOff - extra * bullWidthPx * 1.5;
 }
 
 /**
- * Bear world scale (CSS px per bear world-px) using BEAR_SCALE (default 0.55)
- * so bear-run matches the bears inside swipe / caught / caught-hold.
+ * Bear world scale: bear-run is rendered at the same world scale as the bull clips.
  */
 export function getBearWorldScale(sim: SimulationState): number {
-  const bullDrawnH = clipWorldH(sim.clips.run) * getDrawScale(sim);
-  return (bullDrawnH * sim.config.bearScale) / clipWorldH(sim.clips['bear-run']);
+  return getDrawScale(sim) * sim.config.bearScale;
 }
 
 /**
@@ -404,7 +407,7 @@ export function createSimulation(
     });
   }
 
-  const suggestedBear = clips['bear-run'].suggestedBearScale ?? DEFAULT_SIM_CONFIG.bearScale;
+  const suggestedBear = DEFAULT_SIM_CONFIG.bearScale;
   const config: SimConfig = {
     ...DEFAULT_SIM_CONFIG,
     bearScale: suggestedBear,
@@ -1144,7 +1147,9 @@ export function stepSimulation(
       (sim.state === 'RUN' || sim.state === 'JUMP' || sim.state === 'DUCK') &&
       sim.stumbleHoldTimer <= 0 &&
       sim.swipeSpeedDipTimer <= 0 &&
-      sim.gap < 1.0
+      sim.gap < 1.0 &&
+      // hold the gap while a claw swipe is waiting for the matching bear frame
+      !(sim.gap <= CLAW_TRIGGER_GAP && sim.gap > 0 && sim.clawCooldownTimer <= 0 && sim.invulnTimer <= 0)
     ) {
       sim.gap = Math.min(1.0, sim.gap + GAP_RECOVERY_PER_SEC * dt);
     }
@@ -1157,7 +1162,8 @@ export function stepSimulation(
     sim.gap > 0 &&
     sim.invulnTimer <= 0 &&
     sim.clawCooldownTimer <= 0 &&
-    clipReady.swipe
+    clipReady.swipe &&
+    sim.bearRunFrameIndex === (sim.clips['bear-run'].swipeStart?.bearFrame ?? sim.bearRunFrameIndex)
   ) {
     triggerSwipe(sim, true);
   }

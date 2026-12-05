@@ -1,4 +1,4 @@
-export type AssetTier = 'hd' | 'sd';
+export type AssetTier = 'fhd' | 'hd' | 'sd';
 
 export type ClipMode = 'loop' | 'once' | 'pingpong';
 
@@ -30,6 +30,7 @@ export interface ClipDef {
     frame: number;
   };
   suggestedBearScale?: number;
+  swipeStart?: { bearFrame: number; bearOffsetX_worldUnits: number };
 }
 
 export interface ClipsManifest {
