@@ -65,7 +65,7 @@ export interface Rect {
 
 export interface DustParticle {
   active: boolean;
-  kind: 'burst' | 'hoof';
+  kind: 'burst' | 'hoof' | 'grit' | 'mud' | 'splash';
   x: number;
   y: number;
   prevX: number;

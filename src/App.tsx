@@ -290,7 +290,7 @@ export default function App() {
         const renderer = new RunnerRenderer(assets);
         rendererRef.current = renderer;
         const envParam = new URLSearchParams(window.location.search).get('env');
-        if (envParam === 'day' || envParam === 'dawn' || envParam === 'night' || envParam === 'storm') {
+        if (envParam === 'day' || envParam === 'dawn' || envParam === 'night' || envParam === 'storm' || envParam === 'mud') {
           renderer.setEnv(envParam);
         }
         applyCanvasSize();
@@ -391,19 +391,19 @@ export default function App() {
             if (inPlay) {
               g.runTime += clampedDtSec;
               sim.config.baseScrollSpeedPx = g.baseSpeed * (1 + Math.min(0.45, g.runTime / 160));
-              g.spawnTimer -= clampedDtSec;
-              if (!sim.testBox.active && g.spawnTimer <= 0 && st !== 'STUMBLE') {
-                let kind: 'low' | 'high' = nextRand(g) < 0.5 ? 'low' : 'high';
-                if (kind === g.lastKind && g.sameKindCount >= 2) kind = kind === 'low' ? 'high' : 'low';
-                g.sameKindCount = kind === g.lastKind ? g.sameKindCount + 1 : 1;
-                g.lastKind = kind;
-                spawnTestBox(sim, kind);
-                g.spawnTimer = Math.max(0.35, 1.25 - g.runTime / 140) + nextRand(g) * 0.9;
-              }
+              // memecoin pace: slow first steps, then it rips (smoothstep over ~9 s)
+              const u = Math.min(1, g.runTime / 9);
+              sim.pace = 0.4 + 0.6 * (u * u * (3 - 2 * u));
+              sim.director.enabled = true;
             }
             if (st !== 'CAUGHT' && st !== 'CAUGHT_HOLD') {
               g.meters = Math.max(0, (sim.scrollDistance - g.startScroll) / (getDrawScale(sim) * 80));
             }
+          }
+
+          if (phaseRef.current !== 'playing') {
+            sim.director.enabled = false;
+            sim.pace = 1;
           }
 
           const inp = inputStateRef.current;
@@ -540,6 +540,13 @@ export default function App() {
     g.startScroll = sim.scrollDistance;
     g.runTime = 0;
     g.spawnTimer = 1.8;
+    sim.pace = 0.4;
+    const skip = Number(new URLSearchParams(window.location.search).get('skip') || 0);
+    if (skip > 0) {
+      sim.director.time = skip;
+      g.runTime = skip;
+    }
+    sim.director.rng = (Math.random() * 4294967295) >>> 0;
     g.finalized = false;
     g.meters = 0;
     g.prevState = 'RUN';
@@ -834,8 +841,8 @@ export default function App() {
       )}
 
       {/* Required brief disclaimer (unchanged) */}
-      <footer className="pointer-events-none fixed bottom-1.5 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap font-sans text-[10px] tracking-wide text-slate-300/80">
-        independent community meme, not affiliated
+      <footer className="pointer-events-none fixed bottom-1.5 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap f-plex text-[9px] tracking-wider text-[#E8DFC9]/70 [text-shadow:0_1px_0_#0E0D0C]">
+        independent community meme, not affiliated. not financial advice.
       </footer>
     </main>
   );

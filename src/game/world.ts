@@ -5,8 +5,20 @@
  * no shadowBlur, no filters). No real logos or institution marks: generic signage only.
  */
 
-export type EnvName = 'day' | 'dawn' | 'night' | 'storm';
-export const ENV_NAMES: readonly EnvName[] = ['day', 'dawn', 'night', 'storm'];
+export type EnvName = 'day' | 'dawn' | 'night' | 'storm' | 'mud';
+export const ENV_NAMES: readonly EnvName[] = ['day', 'dawn', 'night', 'storm', 'mud'];
+
+export type Surface = 'tar' | 'wet' | 'mud';
+/** What the ground is made of: drives hoof dust, impact particles and shadow strength. */
+export const SURFACE_OF: Record<EnvName, Surface> = { day: 'tar', dawn: 'tar', night: 'tar', storm: 'wet', mud: 'mud' };
+/** Soft shadow tint + opacity per env (night is faint, mud is dark and wet). */
+const SHADOW: Record<EnvName, { rgb: string; a: number; dx: number }> = {
+  day: { rgb: '15,23,42', a: 0.4, dx: -0.12 },
+  dawn: { rgb: '40,20,50', a: 0.38, dx: 0.3 },
+  night: { rgb: '0,0,10', a: 0.32, dx: -0.05 },
+  storm: { rgb: '10,14,20', a: 0.3, dx: 0 },
+  mud: { rgb: '25,14,6', a: 0.55, dx: -0.04 },
+};
 
 interface Palette {
   skyTop: string;
@@ -96,6 +108,18 @@ const PALETTES: Record<EnvName, Palette> = {
     sidewalk: '#7f8590', sidewalkLine: '#656b76', curb: '#a3a8b0',
     roadTop: '#2d333d', roadBot: '#222730', roadSpeck: '#3e4551', dash: '#c8ced6', zebra: '#b2b8c0',
     tree: '#3f6a45', treeD: '#2d5034', lampGlow: true, rain: true,
+  },
+  mud: {
+    skyTop: '#4d4a46', skyMid: '#8a8173', skyBot: '#c4b69c', haze: '#a89c86',
+    sun: null, moon: false, stars: false, cloud: '#6a645b', cloudAlpha: 0.9,
+    farTop: '#7d7568', farBot: '#a39881',
+    midA: '#7a6e5e', midB: '#695e50', midEdge: '#574d41',
+    stoneL: '#c2b093', stoneD: '#968568', stoneLine: '#6e6049',
+    glassA: '#8a8a7a', glassB: '#5f6658', winOff: '#5b6256', winLit: '#ffe2a0', litProb: 0.1,
+    roofAccent: '#8c5a2b',
+    sidewalk: '#8d7a5e', sidewalkLine: '#6e5d46', curb: '#a99677',
+    roadTop: '#5c4330', roadBot: '#3f2c1d', roadSpeck: '#7a5b3f', dash: '#9a8566', zebra: '#8a7656',
+    tree: '#58733a', treeD: '#3f5a2b', lampGlow: false, rain: true,
   },
 };
 
@@ -232,6 +256,102 @@ function pennant(c: CanvasRenderingContext2D, x: number, y: number, color: strin
   c.fill();
 }
 
+function storefront(c: CanvasRenderingContext2D, p: Palette, rand: () => number, x: number, w: number, H: number): void {
+  const fh = 58;
+  const y = H - fh;
+  c.fillStyle = p.stoneD;
+  c.fillRect(x, y, w, fh);
+  c.fillStyle = p.stoneLine;
+  c.fillRect(x, y, w, 3);
+  const bays = Math.max(2, Math.floor(w / 64));
+  const bw = (w - 8) / bays;
+  const awn = [p.roofAccent, '#c23b22', '#c97b1a', '#2c5c8a'][Math.floor(rand() * 4)];
+  for (let i = 0; i < bays; i++) {
+    const bx = x + 4 + i * bw;
+    c.fillStyle = p.litProb > 0.3 ? p.winLit : p.winOff;
+    c.fillRect(bx + 4, y + 20, bw - 8, fh - 20);
+    c.fillStyle = 'rgba(255,255,255,0.18)';
+    c.beginPath();
+    c.moveTo(bx + 4, y + 20);
+    c.lineTo(bx + 4 + (bw - 8) * 0.45, y + 20);
+    c.lineTo(bx + 4, y + fh);
+    c.closePath();
+    c.fill();
+    c.fillStyle = p.stoneLine;
+    c.fillRect(bx + bw / 2 - 1, y + 20, 2, fh - 20);
+    // striped awning
+    const ay = y + 8;
+    for (let k = 0; k < 6; k++) {
+      c.fillStyle = k % 2 ? '#f1ead8' : awn;
+      c.fillRect(bx + 2 + (k * (bw - 4)) / 6, ay, (bw - 4) / 6 + 0.6, 12);
+    }
+    c.fillStyle = 'rgba(0,0,0,0.25)';
+    c.fillRect(bx + 2, ay + 12, bw - 4, 3);
+  }
+}
+
+function cornice(c: CanvasRenderingContext2D, p: Palette, x: number, y: number, w: number): void {
+  c.fillStyle = p.stoneL;
+  c.fillRect(x - 4, y - 7, w + 8, 7);
+  c.fillStyle = p.stoneLine;
+  c.fillRect(x - 4, y - 1, w + 8, 2);
+  c.globalAlpha = 0.6;
+  for (let k = x; k < x + w; k += 9) c.fillRect(k, y - 7, 3, 4);
+  c.globalAlpha = 1;
+}
+
+function roofBillboard(c: CanvasRenderingContext2D, p: Palette, x: number, y: number, w: number, text: string): void {
+  const bw = Math.min(w - 8, 150);
+  const bx = x + (w - bw) / 2;
+  c.fillStyle = '#2f3540';
+  c.fillRect(bx + 10, y - 22, 3, 22);
+  c.fillRect(bx + bw - 13, y - 22, 3, 22);
+  c.fillStyle = '#0E0D0C';
+  c.fillRect(bx, y - 52, bw, 32);
+  c.strokeStyle = '#C97B1A';
+  c.lineWidth = 2;
+  c.strokeRect(bx + 2, y - 50, bw - 4, 28);
+  c.fillStyle = '#F2B24A';
+  c.font = '15px Anton, Impact, sans-serif';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText(text, bx + bw / 2, y - 35);
+  c.fillStyle = '#2FD27A';
+  c.fillRect(bx + 8, y - 28, bw * 0.34, 2);
+  c.fillStyle = '#C23B22';
+  c.fillRect(bx + bw * 0.5, y - 28, bw * 0.4, 2);
+}
+
+function scaffold(c: CanvasRenderingContext2D, x: number, w: number, y: number, H: number): void {
+  c.strokeStyle = '#2f3540';
+  c.lineWidth = 2;
+  c.globalAlpha = 0.85;
+  const lvls = 4;
+  for (let k = 0; k <= lvls; k++) {
+    const ly = y + ((H - 60 - y) * k) / lvls;
+    c.beginPath();
+    c.moveTo(x, ly);
+    c.lineTo(x + w, ly);
+    c.stroke();
+  }
+  for (let k = 0; k <= 3; k++) {
+    c.beginPath();
+    c.moveTo(x + (w * k) / 3, y);
+    c.lineTo(x + (w * k) / 3, H - 60);
+    c.stroke();
+  }
+  c.globalAlpha = 0.5;
+  c.beginPath();
+  c.moveTo(x, y);
+  c.lineTo(x + w / 3, y + (H - 60 - y) / lvls);
+  c.moveTo(x + w / 3, y);
+  c.lineTo(x + (2 * w) / 3, y + (H - 60 - y) / lvls);
+  c.stroke();
+  c.globalAlpha = 1;
+}
+
+const BILLBOARDS = ['THE BULLS ARE ONCHAIN', 'BUY THE DIP', 'BULL RUN', 'HODL THE LINE'];
+
 function paintNear(c: CanvasRenderingContext2D, W: number, H: number, p: Palette, seed: number): void {
   const rand = rng(seed);
   const items = partition(rand, W, 150, 300, 14);
@@ -305,6 +425,9 @@ function paintNear(c: CanvasRenderingContext2D, W: number, H: number, p: Palette
         tw -= shrink;
         if (tw < 50) break;
       }
+      storefront(c, p, rand, x, w, H);
+      if (rand() < 0.3) scaffold(c, x + 4, Math.min(70, w * 0.4), H - H * 0.5, H);
+      cornice(c, p, tx, ty, tw);
       c.fillStyle = p.roofAccent;
       c.beginPath();
       c.moveTo(tx, ty);
@@ -330,7 +453,9 @@ function paintNear(c: CanvasRenderingContext2D, W: number, H: number, p: Palette
       c.fill();
       c.fillStyle = p.stoneLine;
       c.fillRect(x, y, w, 4);
-      c.fillRect(x + w * 0.5 - 1, y - 20, 2, 20);
+      cornice(c, p, x, y, w);
+      roofBillboard(c, p, x, y - 7, w, BILLBOARDS[Math.floor(rand() * BILLBOARDS.length)]);
+      storefront(c, p, rand, x, w, H);
     } else {
       const bh = H * (0.62 + rand() * 0.3);
       const y = H - bh;
@@ -354,7 +479,8 @@ function paintNear(c: CanvasRenderingContext2D, W: number, H: number, p: Palette
       c.lineTo(cx + cw / 2 + 10, y + 44);
       c.lineWidth = 2.2;
       c.stroke();
-      windows(c, p, rand, cx + 6, y + 76, cw - 12, bh - 90, 10, 14, 8, 10);
+      windows(c, p, rand, cx + 6, y + 76, cw - 12, bh - 130, 10, 14, 8, 10);
+      storefront(c, p, rand, cx, cw, H);
       c.fillStyle = p.roofAccent;
       c.beginPath();
       c.moveTo(cx - 4, y);
@@ -457,7 +583,64 @@ function paintProps(c: CanvasRenderingContext2D, W: number, H: number, p: Palett
   }
 }
 
-function paintRoad(c: CanvasRenderingContext2D, W: number, H: number, p: Palette, seed: number): void {
+function paintMudRoad(c: CanvasRenderingContext2D, W: number, H: number, p: Palette, seed: number): void {
+  const rand = rng(seed);
+  c.fillStyle = lin(c, 0, 0, 0, H, p.roadTop, p.roadBot);
+  c.fillRect(0, 0, W, H);
+  // clumps of lighter and darker earth
+  for (let i = 0; i < 260; i++) {
+    c.fillStyle = rand() < 0.5 ? 'rgba(120,88,58,0.35)' : 'rgba(30,18,10,0.3)';
+    const w = 6 + rand() * 26;
+    c.beginPath();
+    c.ellipse(rand() * W, rand() * H, w, 1.5 + rand() * 4, 0, 0, Math.PI * 2);
+    c.fill();
+  }
+  // wheel ruts (full width, so the tile loops)
+  const ruts = [H * 0.3, H * 0.62];
+  for (const ry of ruts) {
+    c.fillStyle = 'rgba(25,14,7,0.5)';
+    c.fillRect(0, ry, W, 6);
+    c.fillStyle = 'rgba(160,125,90,0.28)';
+    c.fillRect(0, ry + 6, W, 2);
+    c.fillStyle = 'rgba(255,255,255,0.1)';
+    c.fillRect(0, ry + 1, W, 1.2);
+  }
+  // puddles with a sky sheen
+  const puddles = [180, 470, 760, 1020];
+  puddles.forEach((px, i) => {
+    const py = H * (0.34 + (i % 2) * 0.3) + 4;
+    const rx = 44 + rand() * 24;
+    c.fillStyle = 'rgba(20,12,6,0.55)';
+    c.beginPath();
+    c.ellipse(px, py, rx + 4, 8.5, 0, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = p.skyBot;
+    c.globalAlpha = 0.55;
+    c.beginPath();
+    c.ellipse(px, py - 0.5, rx, 6.5, 0, 0, Math.PI * 2);
+    c.fill();
+    c.globalAlpha = 0.5;
+    c.fillStyle = '#ffffff';
+    c.fillRect(px - rx * 0.5, py - 3, rx * 0.5, 1.4);
+    c.globalAlpha = 1;
+  });
+  // stones
+  for (let i = 0; i < 70; i++) {
+    c.fillStyle = rand() < 0.5 ? '#8f836f' : '#5d5242';
+    c.fillRect(rand() * W, rand() * H, 2 + rand() * 3, 2);
+  }
+  c.fillStyle = 'rgba(0,0,0,0.3)';
+  c.fillRect(0, 0, W, 3);
+  // a few wooden planks across the mud
+  c.fillStyle = '#6b4b32';
+  for (const x of [330, 340]) c.fillRect(x, 4, 7, H - 4);
+}
+
+function paintRoad(c: CanvasRenderingContext2D, W: number, H: number, p: Palette, seed: number, mud = false): void {
+  if (mud) {
+    paintMudRoad(c, W, H, p, seed);
+    return;
+  }
   const rand = rng(seed);
   c.fillStyle = lin(c, 0, 0, 0, H, p.roadTop, p.roadBot);
   c.fillRect(0, 0, W, H);
@@ -510,6 +693,53 @@ export class WorldRenderer {
 
   getEnv(): EnvName {
     return this.env;
+  }
+
+  getSurface(): Surface {
+    return SURFACE_OF[this.env];
+  }
+
+  private shadowCanvas: HTMLCanvasElement | null = null;
+  private shadowEnv: EnvName | null = null;
+
+  private getShadowSprite(): HTMLCanvasElement {
+    if (this.shadowCanvas && this.shadowEnv === this.env) return this.shadowCanvas;
+    const sh = SHADOW[this.env];
+    const cv = this.shadowCanvas ?? document.createElement('canvas');
+    cv.width = 192;
+    cv.height = 48;
+    const c = cv.getContext('2d');
+    if (c) {
+      c.clearRect(0, 0, 192, 48);
+      c.save();
+      c.translate(96, 24);
+      c.scale(1, 0.25);
+      const g = c.createRadialGradient(0, 0, 4, 0, 0, 94);
+      g.addColorStop(0, `rgba(${sh.rgb},${sh.a})`);
+      g.addColorStop(0.55, `rgba(${sh.rgb},${sh.a * 0.55})`);
+      g.addColorStop(1, `rgba(${sh.rgb},0)`);
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(0, 0, 94, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    }
+    this.shadowCanvas = cv;
+    this.shadowEnv = this.env;
+    return cv;
+  }
+
+  /** Soft contact shadow (pre-rendered, a single drawImage). liftNorm 0..1 shrinks and fades it. */
+  drawShadow(ctx: CanvasRenderingContext2D, centerX: number, yGround: number, baseWidth: number, liftNorm: number): void {
+    const sh = SHADOW[this.env];
+    const k = 1 - liftNorm * 0.6;
+    const a = 1 - liftNorm * 0.85;
+    if (a <= 0.02) return;
+    const wd = Math.max(8, baseWidth * 1.15 * k);
+    const hd = Math.max(3, wd * 0.25);
+    ctx.globalAlpha = a;
+    ctx.drawImage(this.getShadowSprite(), centerX - wd / 2 + sh.dx * wd, yGround - hd * 0.42, wd, hd);
+    ctx.globalAlpha = 1;
   }
 
   private build(w: number, h: number, yGround: number, dpr: number): void {
@@ -598,7 +828,7 @@ export class WorldRenderer {
     this.mid = makeTile(yGround * 0.6, dFar, (c, W, H) => paintMid(c, W, H, p, 23), ps);
     this.near = makeTile(yGround * 0.58, dNear, (c, W, H) => paintNear(c, W, H, p, 47), ps);
     this.props = makeTile(Math.max(150 * ps, yGround * 0.2), dNear, (c, W, H) => paintProps(c, W, H, p, 5), ps);
-    this.road = makeTile(Math.max(8, h - yGround + 4), dNear, (c, W, H) => paintRoad(c, W, H, p, 9));
+    this.road = makeTile(Math.max(8, h - yGround + 4), dNear, (c, W, H) => paintRoad(c, W, H, p, 9, this.env === 'mud'));
     this.cachedH = h;
     this.cachedG = yGround;
     this.cachedW = w;

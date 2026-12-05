@@ -1,6 +1,7 @@
 import type { AssetManager } from './assets';
 import type { ClipDef, ClipKey } from './types';
-import { WorldRenderer, type EnvName } from './world';
+import { WorldRenderer, type EnvName, type Surface } from './world';
+import { drawObstacle } from './obstacles';
 import {
   clipPxScale,
   clipWorldW,
@@ -184,6 +185,7 @@ export class RunnerRenderer {
     const h = sim.viewportH;
     const yGround = snapDev(getGroundY(sim), dprUsed);
     const bullAnchorX = getBullAnchorX(sim, alpha);
+    sim.surface = this.world.getSurface();
     const worldScale = getDrawScale(sim);
     const bullWidthPx = clipWorldW(sim.clips.run) * worldScale;
 
@@ -222,6 +224,24 @@ export class RunnerRenderer {
         sim.testBox.h,
         sim.testBox.kind,
       );
+    }
+
+    // 5b. Pooled obstacles (soft shadow under ground ones; birds get a shadow on the road)
+    const obs = sim.obstacles;
+    for (let i = 0; i < obs.length; i++) {
+      const o = obs[i];
+      if (!o.active) continue;
+      const ix = snapDev(o.prevX + (o.x - o.prevX) * alpha, dprUsed);
+      const sx = o.x;
+      o.x = ix;
+      const flying = o.kind === 'pigeon' || o.kind === 'plane';
+      const hangs = o.kind === 'banner' || o.kind === 'wreckingBall';
+      if (!hangs) {
+        const lift = flying ? Math.min(1, (yGround - (o.y + o.h)) / (260 * worldScale)) : 0;
+        this.drawGroundShadow(ctx, ix + o.w / 2, yGround, o.w * (flying ? 0.7 : 1.1), flying ? 0.55 + lift * 0.4 : 0);
+      }
+      drawObstacle(ctx, o, worldScale);
+      o.x = sx;
     }
 
     // 6. Chasing bear (bear-run) — hidden automatically during any hasBear clip!
@@ -429,18 +449,11 @@ export class RunnerRenderer {
     baseWidth: number,
     liftNorm: number,
   ): void {
-    const widthScale = 1 - liftNorm * 0.62;
-    const opacity = 0.36 * (1 - liftNorm * 0.88);
-    if (opacity <= 0.01) return;
+    this.world.drawShadow(ctx, centerX, yGround, baseWidth, liftNorm);
+  }
 
-    const rx = Math.max(4, baseWidth * 0.5 * widthScale);
-    const ry = Math.max(2, baseWidth * 0.068 * widthScale);
-    ctx.fillStyle = '#0f172a';
-    ctx.globalAlpha = opacity;
-    ctx.beginPath();
-    ctx.ellipse(centerX, yGround + 2, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
+  getSurface(): Surface {
+    return this.world.getSurface();
   }
 
   /**
@@ -599,20 +612,31 @@ export class RunnerRenderer {
     alpha: number,
   ): void {
     const pool = sim.dustPool;
-    ctx.fillStyle = '#e5dac7';
     for (let i = 0; i < pool.length; i++) {
       const p = pool[i];
       if (!p.active) continue;
       const t = p.age / p.maxAge;
-      const baseOpacity = p.kind === 'hoof' ? 0.55 : 0.72;
-      const opacity = (1 - t) * baseOpacity;
+      let fill = '#e5dac7';
+      let baseOpacity = p.kind === 'hoof' ? 0.55 : 0.72;
+      let r = p.kind === 'hoof' ? p.radius * (0.65 + t * 1.35) : p.radius * (0.65 + t * 0.85);
+      if (p.kind === 'grit') {
+        fill = t < 0.4 ? '#f2f2f0' : '#8d939c';
+        baseOpacity = 0.95;
+        r = p.radius * (1 - t * 0.5);
+      } else if (p.kind === 'mud') {
+        fill = i % 2 ? '#4a3220' : '#6a4a2f';
+        baseOpacity = 0.95;
+        r = p.radius * (1 - t * 0.35);
+      } else if (p.kind === 'splash') {
+        fill = '#d8e6f2';
+        baseOpacity = 0.85;
+        r = p.radius * (1 - t * 0.4);
+      }
+      const opacity = (t < 0.7 ? 1 : (1 - t) / 0.3) * baseOpacity;
       if (opacity <= 0.01) continue;
       const px = p.prevX + (p.x - p.prevX) * alpha;
       const py = p.prevY + (p.y - p.prevY) * alpha;
-      const r =
-        p.kind === 'hoof'
-          ? p.radius * (0.65 + t * 1.35)
-          : p.radius * (0.65 + t * 0.85);
+      ctx.fillStyle = fill;
       ctx.globalAlpha = opacity;
       ctx.beginPath();
       ctx.arc(px, py, r, 0, Math.PI * 2);

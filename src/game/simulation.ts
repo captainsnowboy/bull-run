@@ -1,3 +1,14 @@
+import {
+  createObstaclePool,
+  createDirector,
+  resetObstacles,
+  spawnIfDue,
+  moveObstacles,
+  obstacleRect,
+  type Obstacle,
+  type Director,
+  type Rect as ObsRect,
+} from './obstacles';
 import type {
   ClipDef,
   ClipKey,
@@ -188,6 +199,12 @@ export interface SimulationState {
   // Reusable structs & pools (zero allocations per frame)
   hitbox: Rect;
   testBox: TestBox;
+  obstacles: Obstacle[];
+  director: Director;
+  /** run pace 0..1+ multiplier (slow start, accelerating) */
+  pace: number;
+  surface: 'tar' | 'wet' | 'mud';
+  obstacleRect: ObsRect;
   dustPool: DustParticle[];
   dustNextIdx: number;
   speedStreaks: SpeedStreak[];
@@ -492,6 +509,11 @@ export function createSimulation(
       w: 0,
       h: 0,
     },
+    obstacles: createObstaclePool(),
+    director: createDirector(),
+    pace: 1,
+    surface: 'tar',
+    obstacleRect: { x: 0, y: 0, w: 0, h: 0 },
     dustPool,
     dustNextIdx: 0,
     speedStreaks,
@@ -566,45 +588,50 @@ function allocDustParticle(sim: SimulationState): DustParticle {
 
 function spawnDustBurst(sim: SimulationState, originX: number, originY: number): void {
   const worldScale = getDrawScale(sim);
-  const count = 16;
+  const surf = sim.surface;
+  // tar: a few grit sparks, no dust cloud. wet: splashes. mud: heavy clods.
+  const count = surf === 'tar' ? 7 : surf === 'wet' ? 14 : 16;
   for (let i = 0; i < count; i++) {
     const p = allocDustParticle(sim);
     const angle = Math.PI + (nextRand(sim) - 0.5) * Math.PI * 0.95;
-    const speed = (90 + nextRand(sim) * 260) * worldScale;
+    const speed = (surf === 'tar' ? 120 + nextRand(sim) * 200 : 90 + nextRand(sim) * 260) * worldScale;
     p.active = true;
-    p.kind = 'burst';
+    p.kind = surf === 'tar' ? 'grit' : surf === 'wet' ? 'splash' : 'mud';
     p.x = originX + (nextRand(sim) - 0.5) * 44 * worldScale;
     p.y = originY - nextRand(sim) * 10 * worldScale;
     p.prevX = p.x;
     p.prevY = p.y;
     p.vx = Math.cos(angle) * speed - 60 * worldScale;
     p.vy = -Math.abs(Math.sin(angle) * speed) - 40 * worldScale;
-    p.radius = (5 + nextRand(sim) * 11) * worldScale;
+    p.radius = (surf === 'tar' ? 1.8 + nextRand(sim) * 2.2 : surf === 'wet' ? 2.5 + nextRand(sim) * 3 : 5 + nextRand(sim) * 7) * worldScale;
     p.age = 0;
-    p.maxAge = 0.32 + nextRand(sim) * 0.28;
+    p.maxAge = surf === 'tar' ? 0.25 + nextRand(sim) * 0.2 : 0.4 + nextRand(sim) * 0.35;
   }
 }
 
 function spawnHoofDustPuff(sim: SimulationState, isFrontHoof: boolean): void {
+  const surf = sim.surface;
+  if (surf === 'tar') return; // hard road: no dust under the hooves
   const worldScale = getDrawScale(sim);
   const bullW = clipWorldW(sim.clips.run) * worldScale;
   const anchorX = getBullAnchorX(sim, 1);
   const yGround = getGroundY(sim);
   const hoofX = anchorX + (isFrontHoof ? 0.2 : -0.2) * bullW;
+  const n = surf === 'mud' ? 3 : 2;
 
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < n; i++) {
     const p = allocDustParticle(sim);
     p.active = true;
-    p.kind = 'hoof';
+    p.kind = surf === 'mud' ? 'mud' : 'splash';
     p.x = hoofX + (nextRand(sim) - 0.5) * 14 * worldScale;
     p.y = yGround - (1 + nextRand(sim) * 5) * worldScale;
     p.prevX = p.x;
     p.prevY = p.y;
-    p.vx = -(25 + nextRand(sim) * 45) * worldScale;
-    p.vy = -(22 + nextRand(sim) * 28) * worldScale;
-    p.radius = (4.5 + nextRand(sim) * 4.5) * worldScale;
+    p.vx = -(sim.scrollSpeed * 0.7 + (40 + nextRand(sim) * 120) * worldScale);
+    p.vy = -(110 + nextRand(sim) * (surf === 'mud' ? 260 : 150)) * worldScale;
+    p.radius = (surf === 'mud' ? 3.5 + nextRand(sim) * 4.5 : 2 + nextRand(sim) * 2.5) * worldScale;
     p.age = 0;
-    p.maxAge = HOOF_PUFF_LIFE_SEC;
+    p.maxAge = 0.45 + nextRand(sim) * 0.25;
   }
 }
 
@@ -877,6 +904,7 @@ function enterCaughtHold(sim: SimulationState, caughtHoldReady: boolean): void {
  */
 export function restartRun(sim: SimulationState): void {
   sim.testBox.active = false;
+  resetObstacles(sim.obstacles, sim.director);
   sim.shakeTimer = 0;
   sim.gap = 1.0;
   sim.prevGap = 1.0;
@@ -1128,7 +1156,7 @@ export function stepSimulation(
     stumbleMult = STUMBLE_SPEED_MULT + (1 - STUMBLE_SPEED_MULT) * eased;
   }
   const swipeMult = sim.swipeSpeedDipTimer > 0 ? CLAW_SPEED_MULT : 1.0;
-  sim.speedMultiplier = Math.min(stumbleMult, swipeMult);
+  sim.speedMultiplier = Math.min(stumbleMult, swipeMult) * sim.pace;
 
   // Advance bear-run chase clip & clean-running gap recovery
   const inPlayState =
@@ -1212,7 +1240,8 @@ export function stepSimulation(
       }
       const clip = sim.clips.jump;
       const effectiveFps = clip.fps * sim.config.jumpRate;
-      sim.clipTime += dt;
+      // jump time follows world speed so the air window covers the same road distance at any pace
+      sim.clipTime += dt * Math.max(0.4, Math.min(1, sim.speedMultiplier));
       const idx = Math.floor(sim.clipTime * effectiveFps);
       if (idx >= clip.frames) {
         if (input.duckHeld) {
@@ -1489,6 +1518,40 @@ export function stepSimulation(
       sim.testBox.active = false;
     }
   }
+
+  // Pooled obstacles: spawn (when the director is on), move, collide once per obstacle
+  const playing =
+    sim.state === 'RUN' || sim.state === 'JUMP' || sim.state === 'DUCK' || sim.state === 'SWIPE';
+  if (playing) {
+    spawnIfDue(
+      sim.obstacles,
+      sim.director,
+      {
+        ws: worldScale,
+        groundY: yGround,
+        viewportW: sim.viewportW,
+        scrollSpeed: sim.scrollSpeed,
+        runBodyH: clipWorldH(sim.clips.run) * HITBOX_RUN_HEIGHT_FRAC * worldScale,
+      },
+      dt,
+    );
+  }
+  moveObstacles(sim.obstacles, dt, sim.scrollSpeed, worldScale);
+  if (playing && sim.invulnTimer <= 0) {
+    const hb = sim.hitbox;
+    for (let i = 0; i < sim.obstacles.length; i++) {
+      const o = sim.obstacles[i];
+      if (!o.active || o.hit) continue;
+      const r = obstacleRect(o, worldScale, sim.obstacleRect);
+      if (hb.x < r.x + r.w && hb.x + hb.w > r.x && hb.y < r.y + r.h && hb.y + hb.h > r.y) {
+        o.hit = true;
+        o.active = false; // smashed
+        spawnDustBurst(sim, r.x + r.w / 2, r.y + r.h);
+        triggerStumble(sim, clipReady.stumble, false, clipReady.caught);
+        break;
+      }
+    }
+  }
 }
 
 function syncFrozenPrevPositions(sim: SimulationState): void {
@@ -1498,6 +1561,7 @@ function syncFrozenPrevPositions(sim: SimulationState): void {
   if (sim.testBox.active) {
     sim.testBox.prevX = sim.testBox.x;
   }
+  for (let i = 0; i < sim.obstacles.length; i++) sim.obstacles[i].prevX = sim.obstacles[i].x;
   for (let i = 0; i < sim.dustPool.length; i++) {
     const p = sim.dustPool[i];
     if (!p.active) continue;
