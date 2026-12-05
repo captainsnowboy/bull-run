@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DebugPanel, type DebugAction } from './components/DebugPanel';
+import { Hud } from './components/Hud';
 import {
   AssetManager,
   chooseDesiredTier,
@@ -75,6 +76,27 @@ const INITIAL_PERF: PerfSnapshot = {
   },
 };
 
+const BEST_KEY = 'bulloncanton.best.v1';
+function loadBest(): number {
+  try {
+    const v = Number(window.localStorage.getItem(BEST_KEY));
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  } catch {
+    return 0;
+  }
+}
+function saveBest(v: number): void {
+  try {
+    window.localStorage.setItem(BEST_KEY, String(Math.floor(v)));
+  } catch {
+    /* storage can be blocked; best score is just a convenience */
+  }
+}
+function nextRand(g: { rng: number }): number {
+  g.rng = (Math.imul(g.rng ^ (g.rng >>> 15), 0x2c1b3c6d) + 0x297a2d39) >>> 0;
+  return g.rng / 4294967296;
+}
+
 export default function App() {
   const containerRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -86,6 +108,33 @@ export default function App() {
   const dprCapRef = useRef<number>(3);
   const dprUsedRef = useRef<number>(1);
   const maxTierRef = useRef<AssetTier | null>(null);
+  const rendererRef = useRef<RunnerRenderer | null>(null);
+
+  // Game flow (title -> playing; pause; score)
+  const phaseRef = useRef<'ready' | 'playing'>('ready');
+  const pausedRef = useRef(false);
+  const gameRef = useRef({
+    startScroll: 0,
+    runTime: 0,
+    spawnTimer: 1.4,
+    lastKind: 'low' as 'low' | 'high',
+    sameKindCount: 0,
+    meters: 0,
+    best: 0,
+    finalized: false,
+    prevState: 'RUN' as RunnerState,
+    baseSpeed: 0,
+    hintUntil: 0,
+    rng: 0x9e3779b9,
+  });
+  const [ui, setUi] = useState<{
+    phase: 'ready' | 'playing';
+    paused: boolean;
+    meters: number;
+    best: number;
+    result: { meters: number; best: number; isNew: boolean } | null;
+    showHints: boolean;
+  }>({ phase: 'ready', paused: false, meters: 0, best: 0, result: null, showHints: false });
   const tierOverrideRef = useRef(getTierQueryOverride());
 
   const inputStateRef = useRef({
@@ -217,7 +266,7 @@ export default function App() {
     );
     const initDpr = Math.min(window.devicePixelRatio || 1, dprCapRef.current);
     // Estimate initial run draw width in CSS px (~min(0.62*W, 0.40*H*(293/275)))
-    const estRunW = Math.min(0.62 * initW, 0.4 * initH * (293 / 275));
+    const estRunW = Math.min(0.52 * initW, 0.33 * initH * (293 / 275));
     const initialTierChoice = chooseDesiredTier(
       estRunW * initDpr,
       tierOverrideRef.current,
@@ -239,6 +288,11 @@ export default function App() {
         perfRef.current.setTierInfo(assets.tier, assets.tierReason);
 
         const renderer = new RunnerRenderer(assets);
+        rendererRef.current = renderer;
+        const envParam = new URLSearchParams(window.location.search).get('env');
+        if (envParam === 'day' || envParam === 'dawn' || envParam === 'night' || envParam === 'storm') {
+          renderer.setEnv(envParam);
+        }
         applyCanvasSize();
         setLoading(false);
 
@@ -313,8 +367,44 @@ export default function App() {
           clipReady.caught = assets.isLoaded('caught');
           clipReady.caughtHold = assets.isLoaded('caught-hold');
 
-          const clampedDtSec = Math.min(rawDtMs / 1000, MAX_ACCUM_DT);
+          const paused = pausedRef.current;
+          const clampedDtSec = paused ? 0 : Math.min(rawDtMs / 1000, MAX_ACCUM_DT);
           accumulator += clampedDtSec;
+
+          // Run director: score, speed ramp, obstacle spawner (only while playing)
+          const g = gameRef.current;
+          if (g.baseSpeed === 0) g.baseSpeed = sim.config.baseScrollSpeedPx;
+          const st = sim.state;
+          if ((g.prevState === 'CAUGHT' || g.prevState === 'CAUGHT_HOLD') && st === 'RUN') {
+            g.startScroll = sim.scrollDistance;
+            g.runTime = 0;
+            g.spawnTimer = 1.4;
+            g.finalized = false;
+            g.meters = 0;
+            sim.config.baseScrollSpeedPx = g.baseSpeed;
+            setUi((u) => ({ ...u, result: null, meters: 0 }));
+          }
+          g.prevState = st;
+          if (phaseRef.current === 'playing' && !paused) {
+            const inPlay =
+              st === 'RUN' || st === 'JUMP' || st === 'DUCK' || st === 'STUMBLE' || st === 'SWIPE';
+            if (inPlay) {
+              g.runTime += clampedDtSec;
+              sim.config.baseScrollSpeedPx = g.baseSpeed * (1 + Math.min(0.45, g.runTime / 160));
+              g.spawnTimer -= clampedDtSec;
+              if (!sim.testBox.active && g.spawnTimer <= 0 && st !== 'STUMBLE') {
+                let kind: 'low' | 'high' = nextRand(g) < 0.5 ? 'low' : 'high';
+                if (kind === g.lastKind && g.sameKindCount >= 2) kind = kind === 'low' ? 'high' : 'low';
+                g.sameKindCount = kind === g.lastKind ? g.sameKindCount + 1 : 1;
+                g.lastKind = kind;
+                spawnTestBox(sim, kind);
+                g.spawnTimer = Math.max(0.35, 1.25 - g.runTime / 140) + nextRand(g) * 0.9;
+              }
+            }
+            if (st !== 'CAUGHT' && st !== 'CAUGHT_HOLD') {
+              g.meters = Math.max(0, (sim.scrollDistance - g.startScroll) / (getDrawScale(sim) * 80));
+            }
+          }
 
           const inp = inputStateRef.current;
           let steps = 0;
@@ -372,6 +462,21 @@ export default function App() {
               sim.state === 'JUMP'
                 ? liftAtScaled(sim.clips.jump, sim.frameIndex, drawScale)
                 : 0;
+            if (sim.state === 'CAUGHT_HOLD' && !g.finalized) {
+              g.finalized = true;
+              const isNew = g.meters > g.best;
+              if (isNew) {
+                g.best = g.meters;
+                saveBest(g.best);
+              }
+              setUi((u) => ({ ...u, result: { meters: g.meters, best: g.best, isNew } }));
+            }
+            setUi((u) =>
+              u.meters === Math.floor(g.meters) && u.best === g.best && u.paused === pausedRef.current &&
+              u.showHints === (g.hintUntil > now)
+                ? u
+                : { ...u, meters: Math.floor(g.meters), best: g.best, paused: pausedRef.current, showHints: g.hintUntil > now },
+            );
             setHudState({
               state: sim.state,
               frameIndex: sim.frameIndex,
@@ -427,6 +532,44 @@ export default function App() {
     };
   }, [applyCanvasSize]);
 
+  const startRun = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim || phaseRef.current === 'playing') return;
+    restartRun(sim);
+    const g = gameRef.current;
+    g.startScroll = sim.scrollDistance;
+    g.runTime = 0;
+    g.spawnTimer = 1.8;
+    g.finalized = false;
+    g.meters = 0;
+    g.prevState = 'RUN';
+    g.hintUntil = performance.now() + 6000;
+    phaseRef.current = 'playing';
+    setUi((u) => ({ ...u, phase: 'playing', result: null, meters: 0 }));
+  }, []);
+
+  const togglePause = useCallback(() => {
+    if (phaseRef.current !== 'playing') return;
+    pausedRef.current = !pausedRef.current;
+    inputStateRef.current.pointerDuckHeld = false;
+    inputStateRef.current.keyDuckHeld = false;
+    setUi((u) => ({ ...u, paused: pausedRef.current }));
+  }, []);
+
+  useEffect(() => {
+    const g = gameRef.current;
+    g.best = loadBest();
+    setUi((u) => ({ ...u, best: g.best }));
+    const onVis = () => {
+      if (document.hidden && phaseRef.current === 'playing' && !pausedRef.current) {
+        pausedRef.current = true;
+        setUi((u) => ({ ...u, paused: true }));
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
+
   // Keyboard controls: Space / ArrowUp = Jump, ArrowDown = Duck hold, R = Restart
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -435,6 +578,19 @@ export default function App() {
         return;
       }
 
+      if (e.code === 'KeyP' || e.code === 'Escape') {
+        e.preventDefault();
+        togglePause();
+        return;
+      }
+      if (phaseRef.current === 'ready') {
+        if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'Enter') {
+          e.preventDefault();
+          startRun();
+        }
+        return;
+      }
+      if (pausedRef.current) return;
       if (e.code === 'Space' || e.code === 'ArrowUp') {
         e.preventDefault();
         if (!e.repeat) {
@@ -471,12 +627,17 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, []);
+  }, [startRun, togglePause]);
 
   // Pointer controls
   const handlePointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     const inp = inputStateRef.current;
     const sim = simRef.current;
+    if (pausedRef.current) return;
+    if (phaseRef.current === 'ready') {
+      startRun();
+      return;
+    }
     inp.activePointerId = e.pointerId;
     inp.pointerStartY = e.clientY;
     inp.pointerSwipeTriggered = false;
@@ -493,7 +654,7 @@ export default function App() {
     } else {
       inp.jumpQueued = true;
     }
-  }, []);
+  }, [startRun]);
 
   const handlePointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     const inp = inputStateRef.current;
@@ -657,26 +818,20 @@ export default function App() {
         />
       )}
 
-      {/* Slide-up Game Over panel while caught-hold ping-pongs (tap after 0.6s restarts) */}
-      <div
-        className={`pointer-events-none fixed inset-x-0 bottom-7 z-20 flex justify-center px-4 transition-[transform,opacity] duration-200 ease-out ${
-          hudState.showGameOverPanel
-            ? 'translate-y-0 opacity-100'
-            : 'translate-y-6 opacity-0'
-        }`}
-        aria-hidden={!hudState.showGameOverPanel}
-      >
-        <div className="w-full max-w-xs rounded-md border border-slate-700/90 bg-slate-950/88 px-5 py-3 text-center shadow-lg backdrop-blur-xs">
-          <div className="font-mono text-sm font-bold tracking-wide text-rose-400">
-            CAUGHT BY THE BEAR
-          </div>
-          <div className="mt-1 font-mono text-xs text-slate-200">
-            {hudState.canTapRestart
-              ? 'Tap anywhere or press R to restart'
-              : 'Hold on...'}
-          </div>
-        </div>
-      </div>
+      {!loading && !loadError && (
+        <Hud
+          phase={ui.phase}
+          paused={ui.paused}
+          meters={ui.meters}
+          best={ui.best}
+          gap={hudState.gap}
+          showGameOver={hudState.showGameOverPanel}
+          canTapRestart={hudState.canTapRestart}
+          result={ui.result}
+          showHints={ui.showHints}
+          onPauseToggle={togglePause}
+        />
+      )}
 
       {/* Required brief disclaimer (unchanged) */}
       <footer className="pointer-events-none fixed bottom-1.5 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap font-sans text-[10px] tracking-wide text-slate-300/80">

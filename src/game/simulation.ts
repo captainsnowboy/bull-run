@@ -21,7 +21,7 @@ export const MAX_ACCUM_DT = 0.1;
 export const MAX_SUBSTEPS = 5;
 
 export const DEFAULT_SIM_CONFIG: SimConfig = {
-  bullHFrac: 0.4,
+  bullHFrac: 0.33,
   yGroundFrac: 0.84,
   jumpRate: 1.4,
   bearScale: 1.0, // bear-run is built at the same world scale as every bull clip
@@ -71,7 +71,7 @@ const HOOF_STRIKE_THRESHOLD_WORLD = 3;
 const HOOF_PUFF_LIFE_SEC = 0.4;
 
 // Bull framing bounds (portrait-safe width cap + orientation anchor X)
-const BULL_MAX_W_FRAC = 0.62;
+const BULL_MAX_W_FRAC = 0.52;
 const PORTRAIT_ANCHOR_X_FRAC = 0.42;
 const LANDSCAPE_ANCHOR_X_FRAC = 0.3;
 
@@ -81,9 +81,9 @@ const HITBOX_RUN_HEIGHT_FRAC = 0.86;
 const HITBOX_DUCK_HEIGHT_RATIO = 0.6;
 
 // Test box sizes in run-clip world units (scaled by worldScale)
-const LOW_BOX_W_WORLD = 32;
-const LOW_BOX_H_WORLD = 24;
-const HIGH_BOX_W_WORLD = 46;
+const LOW_BOX_W_WORLD = 30;
+const LOW_BOX_H_WORLD = 44;
+const HIGH_BOX_W_WORLD = 58;
 const HIGH_BOX_BOTTOM_RATIO = 0.68;
 const HIGH_BOX_TOP_RATIO = 0.94;
 

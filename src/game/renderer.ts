@@ -1,5 +1,6 @@
 import type { AssetManager } from './assets';
 import type { ClipDef, ClipKey } from './types';
+import { WorldRenderer, type EnvName } from './world';
 import {
   clipPxScale,
   clipWorldW,
@@ -78,6 +79,8 @@ function snapDev(cssVal: number, dpr: number): number {
  */
 export class RunnerRenderer {
   private assets: AssetManager;
+  readonly world = new WorldRenderer();
+  private lastWeatherMs = 0;
   private farStrip = buildBlockStrip(14, 56, 130, 0.22, 0.5, 16, 0x51a7b3);
   private midStrip = buildBlockStrip(12, 64, 150, 0.14, 0.34, 22, 0x9b2c4e);
 
@@ -166,6 +169,10 @@ export class RunnerRenderer {
     }
   }
 
+  setEnv(env: EnvName): void {
+    this.world.setEnv(env);
+  }
+
   render(
     ctx: CanvasRenderingContext2D,
     sim: SimulationState,
@@ -195,63 +202,8 @@ export class RunnerRenderer {
       ctx.translate(camX, camY);
     }
 
-    // 1. Sky gradient (cached at current viewport size)
-    if (
-      !this.cachedSkyGrad ||
-      this.cachedSkyH !== h ||
-      Math.abs(this.cachedGroundY - yGround) > 0.5
-    ) {
-      const grad = ctx.createLinearGradient(0, 0, 0, Math.max(1, yGround));
-      grad.addColorStop(0, '#6db3e8');
-      grad.addColorStop(0.65, '#b9dcf5');
-      grad.addColorStop(1, '#e8f3fa');
-      this.cachedSkyGrad = grad;
-      this.cachedSkyH = h;
-      this.cachedGroundY = yGround;
-    }
-    ctx.fillStyle = this.cachedSkyGrad;
-    ctx.fillRect(-16, -16, w + 32, yGround + 20);
-
-    // 2. Sharp device-resolution pre-rendered parallax layers (far 0.2x, near 0.5x)
-    this.ensureParallaxCache(
-      this.farCache,
-      this.farStrip,
-      yGround,
-      dprUsed,
-      '#b3bec9',
-      '#9aa7b4',
-    );
-    this.ensureParallaxCache(
-      this.midCache,
-      this.midStrip,
-      yGround,
-      dprUsed,
-      '#8f9ba8',
-      '#727f8d',
-    );
-    this.drawCachedParallax(ctx, this.farCache, interpScroll * 0.2, w, yGround, dprUsed);
-    this.drawCachedParallax(ctx, this.midCache, interpScroll * 0.5, w, yGround, dprUsed);
-
-    // 3. Sharp vector road strip & dashed lane marks (1.0x)
-    const roadH = Math.max(0, h - yGround) + 20;
-    ctx.fillStyle = '#3c434d';
-    ctx.fillRect(-16, yGround, w + 32, roadH);
-
-    // Crisp curb top & ink edge at yGround
-    ctx.fillStyle = '#626c78';
-    ctx.fillRect(-16, yGround, w + 32, 5);
-    ctx.fillStyle = '#252a31';
-    ctx.fillRect(-16, yGround, w + 32, snapDev(1.5, dprUsed));
-
-    const dashLen = 54;
-    const dashGap = 44;
-    const dashPeriod = dashLen + dashGap;
-    const dashOffset = ((interpScroll % dashPeriod) + dashPeriod) % dashPeriod;
-    const laneY = snapDev(yGround + Math.min(roadH * 0.44, 52), dprUsed);
-    ctx.fillStyle = '#d9dee5';
-    for (let x = -dashOffset - dashPeriod; x < w + dashPeriod; x += dashPeriod) {
-      ctx.fillRect(snapDev(x, dprUsed), laneY, dashLen, 5);
-    }
+    // 1-3. Pre-rendered Wall Street world: sky, clouds, skyline, facades, sidewalk, road
+    this.world.draw(ctx, w, h, yGround, interpScroll, dprUsed, performance.now() / 1000);
 
     // 4. Thin horizontal speed streaks (opacity 0.25)
     this.drawSpeedStreaks(ctx, sim, alpha, yGround, dprUsed);
@@ -396,6 +348,12 @@ export class RunnerRenderer {
     }
 
     ctx.restore();
+
+    // 10b. Weather (storm palette only)
+    const nowMs = performance.now();
+    const wdt = this.lastWeatherMs ? Math.min(0.1, (nowMs - this.lastWeatherMs) / 1000) : 0.016;
+    this.lastWeatherMs = nowMs;
+    this.world.drawWeather(ctx, w, h, interpScroll, nowMs / 1000, wdt);
 
     // 11. Screen-space brief red vignette flash on claw swipe impact (frame 9)
     let redAlpha = getRedVignetteAlpha(sim, alpha);
@@ -590,6 +548,7 @@ export class RunnerRenderer {
     ctx.restore();
   }
 
+  /** Red candle (low, jump over) and hanging SELL sign (high, duck under). Pure vector, no gradients. */
   private drawTestBox(
     ctx: CanvasRenderingContext2D,
     x: number,
@@ -598,17 +557,40 @@ export class RunnerRenderer {
     h: number,
     kind: 'low' | 'high',
   ): void {
-    ctx.fillStyle = kind === 'low' ? '#e11d48' : '#d97706';
+    if (kind === 'low') {
+      const wickW = Math.max(2, w * 0.12);
+      const cx = x + w / 2;
+      const wick = h * 0.55;
+      ctx.fillStyle = '#7f1d1d';
+      ctx.fillRect(cx - wickW / 2, y - wick, wickW, wick + h);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = '#fca5a5';
+      ctx.fillRect(x + w * 0.12, y + 2, w * 0.18, h - 4);
+      ctx.strokeStyle = '#7f1d1d';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+      return;
+    }
+    const cx = x + w / 2;
+    ctx.strokeStyle = '#3b2f24';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(x + w * 0.2, -10);
+    ctx.lineTo(x + w * 0.2, y + 3);
+    ctx.moveTo(x + w * 0.8, -10);
+    ctx.lineTo(x + w * 0.8, y + 3);
+    ctx.stroke();
+    ctx.fillStyle = '#b91c1c';
     ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = '#18181b';
+    ctx.strokeStyle = '#fecaca';
     ctx.lineWidth = 2;
-    ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
-
+    ctx.strokeRect(x + 3, y + 3, w - 6, h - 6);
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.font = `900 ${Math.max(10, Math.min(h * 0.5, w * 0.26))}px ui-sans-serif, system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(kind === 'low' ? 'LOW' : 'HIGH', x + w * 0.5, y + h * 0.5);
+    ctx.fillText('SELL', cx, y + h * 0.54);
   }
 
   private drawDust(
