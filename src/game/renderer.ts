@@ -398,7 +398,20 @@ export class RunnerRenderer {
     ctx.restore();
 
     // 11. Screen-space brief red vignette flash on claw swipe impact (frame 9)
-    const redAlpha = getRedVignetteAlpha(sim, alpha);
+    let redAlpha = getRedVignetteAlpha(sim, alpha);
+    // Danger glow: the closer the bear (gap < 0.5), the stronger and faster the red edge pulse.
+    const inPlay =
+      sim.state === 'RUN' || sim.state === 'JUMP' || sim.state === 'DUCK' ||
+      sim.state === 'STUMBLE' || sim.state === 'SWIPE';
+    if (inPlay) {
+      const gapNow = sim.prevGap + (sim.gap - sim.prevGap) * alpha;
+      const prox = Math.min(1, Math.max(0, (0.5 - gapNow) / 0.5));
+      if (prox > 0) {
+        const pulse = 0.5 + 0.5 * Math.sin((performance.now() / 1000) * Math.PI * 2 * (1.1 + 2.4 * prox));
+        const danger = prox * (0.22 + 0.30 * pulse);
+        if (danger > redAlpha) redAlpha = danger;
+      }
+    }
     if (redAlpha > 0.01) {
       this.drawRedVignette(ctx, w, h, redAlpha);
     }
