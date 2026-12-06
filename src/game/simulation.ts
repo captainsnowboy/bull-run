@@ -56,7 +56,7 @@ export const MAX_ACCUM_DT = 0.1;
 export const MAX_SUBSTEPS = 5;
 
 export const DEFAULT_SIM_CONFIG: SimConfig = {
-  bullHFrac: 0.135,
+  bullHFrac: 0.185,
   yGroundFrac: 0.645,
   jumpRate: 1.4,
   bearScale: 1.0,
@@ -65,28 +65,26 @@ export const DEFAULT_SIM_CONFIG: SimConfig = {
 };
 
 /**
- * Long, smooth V3 speed curve `pace(t)` (continuous, no jumps):
- *   0   - 1.5 s : 0.20 -> 0.40  (walk-to-trot ease-in)
- *   1.5 - 25 s  : 0.40 -> 0.55  (SLOW — single obstacles, generous gaps)
- *   25  - 70 s  : 0.55 -> 0.80  (MEDIUM — combos unlock)
- *   70  - 130 s : 0.80 -> 1.00  (FAST)
- *   130 - 240 s : 1.00 -> 1.30  (ENDGAME, clamped at 1.30)
+ * Smooth speed curve `pace(t)` (continuous, no jumps). Starts at a brisk trot (not a crawl),
+ * then builds steadily so players stay engaged:
+ *   0   - 1.2 s : 0.50 -> 0.66  (quick ease-in from a standing start)
+ *   1.2 - 20 s  : 0.66 -> 0.78  (WARM-UP)
+ *   20  - 60 s  : 0.78 -> 0.98  (MEDIUM)
+ *   60  - 120 s : 0.98 -> 1.18  (FAST)
+ *   120 - 200 s : 1.18 -> 1.35  (ENDGAME, clamped at 1.35)
  */
-const PACE_KNOTS_T = [1.5, 25, 70, 130, 240] as const;
-const PACE_KNOTS_V = [0.4, 0.55, 0.8, 1.0, 1.3] as const;
-// Monotone C1 tangents (dv/dt) at each knot so transitions across milestones have zero kinks
-const PACE_KNOTS_M = [0.0064, 0.006, 0.0044, 0.003, 0.0] as const;
+const PACE_KNOTS_T = [1.2, 20, 60, 120, 200] as const;
+const PACE_KNOTS_V = [0.66, 0.78, 0.98, 1.18, 1.35] as const;
+const PACE_KNOTS_M = [0.0064, 0.0057, 0.0042, 0.0027, 0.0] as const;
 
 export function computePace(runTimeSec: number): number {
   const t = runTimeSec < 0 ? 0 : runTimeSec;
-  if (t <= 1.5) {
-    const u = t / 1.5;
+  if (t <= 1.2) {
+    const u = t / 1.2;
     const s = u * u * (3 - 2 * u);
-    return 0.2 + 0.2 * s;
+    return 0.5 + 0.16 * s;
   }
-  if (t >= 240) return 1.3;
-
-  // Locate segment i where PACE_KNOTS_T[i] <= t <= PACE_KNOTS_T[i+1]
+  if (t >= 200) return 1.35;
   let i = 0;
   while (i < PACE_KNOTS_T.length - 2 && t > PACE_KNOTS_T[i + 1]) i++;
   const t0 = PACE_KNOTS_T[i];
@@ -95,19 +93,15 @@ export function computePace(runTimeSec: number): number {
   const u = (t - t0) / h;
   const u2 = u * u;
   const u3 = u2 * u;
-
-  const h00 = 2 * u3 - 3 * u2 + 1;
-  const h10 = u3 - 2 * u2 + u;
-  const h01 = -2 * u3 + 3 * u2;
-  const h11 = u3 - u2;
-
   const v =
-    h00 * PACE_KNOTS_V[i] +
-    h10 * h * PACE_KNOTS_M[i] +
-    h01 * PACE_KNOTS_V[i + 1] +
-    h11 * h * PACE_KNOTS_M[i + 1];
-  return v < 0.2 ? 0.2 : v > 1.3 ? 1.3 : v;
+    (2 * u3 - 3 * u2 + 1) * PACE_KNOTS_V[i] +
+    (u3 - 2 * u2 + u) * h * PACE_KNOTS_M[i] +
+    (-2 * u3 + 3 * u2) * PACE_KNOTS_V[i + 1] +
+    (u3 - u2) * h * PACE_KNOTS_M[i + 1];
+  return v < 0.5 ? 0.5 : v > 1.35 ? 1.35 : v;
 }
+
+const JUMP_START_FRAME = 6;
 
 // Timing constants
 const DUCK_SQUASH_SEC = 0.07;
@@ -635,7 +629,7 @@ export function createSimulation(
     afterimages: createAfterimagePool(),
     pickupSpawner: null as unknown as PickupSpawner,
 
-    pace: 0.42,
+    pace: 0.66,
     speedBurstTimer: 0,
     surface: 'tar',
     obstacleRect: { x: 0, y: 0, w: 0, h: 0 },
@@ -889,8 +883,9 @@ export function enterJump(sim: SimulationState): boolean {
   }
   sim.state = 'JUMP';
   sim.activeClip = 'jump';
-  sim.clipTime = 0;
-  sim.frameIndex = 0;
+  // skip most of the clip's wind-up so the bull reacts instantly (take-off at frame 9)
+  sim.frameIndex = JUMP_START_FRAME;
+  sim.clipTime = (JUMP_START_FRAME + 0.01) / (sim.clips.jump.fps * sim.config.jumpRate);
   sim.duckSquashTimer = 0;
   sim.prevDuckSquashTimer = 0;
   sim.debugForcedDuck = false;
@@ -1243,7 +1238,7 @@ export function updateHitbox(sim: SimulationState): void {
   const xA = getBullAnchorX(sim, 1);
   const yGround = getGroundY(sim);
 
-  const w = clipWorldW(sim.clips.run) * HITBOX_WIDTH_FRAC * worldScale;
+  let w = clipWorldW(sim.clips.run) * HITBOX_WIDTH_FRAC * worldScale;
   const fullH = clipWorldH(sim.clips.run) * HITBOX_RUN_HEIGHT_FRAC * worldScale;
 
   let h = fullH;
@@ -1256,6 +1251,7 @@ export function updateHitbox(sim: SimulationState): void {
     const liftPx = liftAtScaled(sim.clips.jump, sim.frameIndex, worldScale);
     h = fullH;
     bottomY = yGround - liftPx;
+    if (sim.frameIndex >= 8) w *= 0.5; // airborne: only the underside matters, keeps hurdles fairly clearable
   }
 
   sim.hitbox.x = xA - w * 0.5;
@@ -1557,7 +1553,7 @@ export function stepSimulation(
       }
       const clip = sim.clips.jump;
       const effectiveFps = clip.fps * sim.config.jumpRate;
-      sim.clipTime += dt * Math.max(0.42, Math.min(1.25, sim.speedMultiplier));
+      sim.clipTime += dt * Math.max(0.85, Math.min(1.25, sim.speedMultiplier));
       const idx = Math.floor(sim.clipTime * effectiveFps);
       if (idx >= clip.frames) {
         if (input.duckHeld) {

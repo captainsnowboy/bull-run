@@ -30,7 +30,8 @@ export interface HudProps {
   hasShield: boolean;
   magnetSec: number;
   chargeActive: boolean;
-  fasterCueActive: boolean;
+  fasterCueActive?: boolean;
+  getSceneSnapshot?: () => HTMLCanvasElement | null;
   env: EnvName;
   isDaily: boolean;
   introActive: boolean;
@@ -39,7 +40,6 @@ export interface HudProps {
   showGameOver: boolean;
   canTapRestart: boolean;
   result: RunResultSummary | null;
-  getSceneSnapshot?: () => HTMLCanvasElement | null;
   onPauseToggle: () => void;
   onToggleMute: () => void;
   onQuitToStart: () => void;
@@ -56,11 +56,11 @@ function BackButton() {
       onPointerDown={stop}
       onPointerUp={stop}
       onClick={stop}
-      aria-label="Back"
-      className="btn-bronze pointer-events-auto fixed z-40 !min-h-[38px] !px-3 !text-[10px]"
+      aria-label="Back to bulloncanton.cc"
+      className="btn-bronze pointer-events-auto fixed z-40 !min-h-[40px] !px-3 !text-[11px]"
       style={{
-        top: 'max(0.6rem, env(safe-area-inset-top, 0px))',
-        left: 'max(0.7rem, env(safe-area-inset-left, 0px))',
+        top: 'max(0.65rem, env(safe-area-inset-top, 0px))',
+        left: 'max(0.75rem, env(safe-area-inset-left, 0px))',
       }}
     >
       <svg
@@ -104,7 +104,6 @@ export function Hud(p: HudProps) {
         isDaily: p.result.isDaily,
         isNewBest: p.result.isNewBest,
         weeklyBeaten: p.result.weeklyBeaten,
-        sceneSnapshot: p.getSceneSnapshot?.() ?? null,
       });
       setShareNote(outcome === 'shared' ? 'SHARED!' : 'PNG SAVED!');
     } catch {
@@ -118,10 +117,10 @@ export function Hud(p: HudProps) {
     if (!p.result) return;
     const rank = getRankForScore(p.result.score);
     const code = makeRunCode(p.result.score, p.result.coins, p.result.env, p.result.isDaily);
-    const text = `Outran the bear for ${Math.floor(p.result.score).toLocaleString()} pts (${rank.title}) on BULL RUN · RUN ${code} ${SITE_URL}`;
+    const text = `Outran the bear for ${Math.floor(p.result.score).toLocaleString()} pts (${rank.title}) on BULL RUN · ${locDef.banner} · RUN ${code} https://bulloncanton.cc/`;
     try {
       await navigator.clipboard.writeText(text);
-      setShareNote('COPIED!');
+      setShareNote('X POST COPIED!');
       setTimeout(() => setShareNote(null), 2400);
     } catch {
       setShareNote(`RUN ${code}`);
@@ -133,37 +132,38 @@ export function Hud(p: HudProps) {
     <>
       <div className="grain" aria-hidden="true" />
 
-      {/* Active Playing HUD (zero-overlap down to 320px width) */}
+      {/* Active Playing HUD (hidden while paused or on game over) */}
       {p.phase === 'playing' && !p.showGameOver && !p.paused && (
         <>
           <div
             className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-start justify-between gap-1.5"
             style={{
-              paddingTop: 'max(0.5rem, env(safe-area-inset-top, 0px))',
-              paddingLeft: 'max(0.55rem, env(safe-area-inset-left, 0px))',
-              paddingRight: 'max(0.55rem, env(safe-area-inset-right, 0px))',
+              paddingTop: 'max(0.55rem, env(safe-area-inset-top, 0px))',
+              paddingLeft: 'max(0.6rem, env(safe-area-inset-left, 0px))',
+              paddingRight: 'max(0.6rem, env(safe-area-inset-right, 0px))',
             }}
           >
-            {/* Top-left: Score plate + coins/best + active buffs */}
+            {/* Top-left: Score plate + coins + animated combo + active buffs */}
             <div className="flex shrink-0 flex-col items-start gap-1">
-              <div className="plate px-2.5 py-1 sm:px-3.5 sm:py-1.5 [@media(max-height:460px)]:px-2 [@media(max-height:460px)]:py-0.5">
+              <div className="plate px-2.5 py-1 sm:px-3.5 sm:py-1.5 [@media(max-height:480px)]:px-2.5 [@media(max-height:480px)]:py-1">
                 <div className="flex items-baseline gap-1.5">
-                  <div className="f-anton text-[20px] leading-none tabular-nums text-[var(--newsprint)] sm:text-[26px] [@media(max-height:460px)]:text-[20px]">
+                  <div className="f-anton text-[22px] leading-none tabular-nums text-[var(--newsprint)] sm:text-[28px] [@media(max-height:480px)]:text-[22px]">
                     {String(Math.floor(p.score)).padStart(4, '0')}
                   </div>
                   {p.combo > 1 && (
-                    <span className="f-anton rounded bg-[var(--gold)] px-1.5 py-0.5 text-[11px] leading-none text-[var(--ink)]">
+                    <span className="f-anton rounded bg-[var(--gold)] px-1.5 py-0.5 text-[12px] leading-none text-[var(--ink)]">
                       x{p.combo}
                     </span>
                   )}
                 </div>
-                <div className="f-plex mt-0.5 flex items-center gap-1 text-[8px] font-semibold tracking-[0.08em] text-[var(--gold)] sm:text-[10px]">
+                <div className="f-plex mt-0.5 flex items-center gap-1.5 text-[9px] font-semibold tracking-[0.1em] text-[var(--gold)] sm:text-[10px]">
                   <span className="tabular-nums">COINS {p.coins}</span>
                   <span className="text-[var(--bronze)]">·</span>
                   <span className="tabular-nums text-[var(--newsprint)]/80">BEST {Math.floor(p.best)}</span>
                 </div>
               </div>
 
+              {/* Active Buff badges (Shield / Magnet / Charge / Daily) */}
               {(p.hasShield || p.magnetSec > 0 || p.chargeActive || p.isDaily) && (
                 <div className="flex flex-wrap items-center gap-1">
                   {p.hasShield && (
@@ -190,28 +190,26 @@ export function Hud(p: HudProps) {
               )}
             </div>
 
-            {/* Top-center: Bear closeness bar + BEAR CLOSE stamp + subtle green FASTER cue */}
+            {/* Top-center: Bear-closeness meter & BEAR CLOSE stamp */}
             <div className="flex min-w-0 flex-1 flex-col items-center pt-0.5">
-              <div className="flex items-center gap-1.5 rounded-full border-2 border-[var(--bronze)] bg-[rgba(14,13,12,0.88)] px-2 py-1 sm:px-2.5">
-                <span className="f-plex text-[9px] font-semibold tracking-[0.12em] text-[var(--newsprint)]">
+              <div className="flex items-center gap-1.5 rounded-full border-2 border-[var(--bronze)] bg-[rgba(14,13,12,0.86)] px-2 py-1 sm:px-2.5">
+                <span className="f-plex text-[9px] font-semibold tracking-[0.14em] text-[var(--newsprint)]">
                   BEAR
                 </span>
-                <div className="h-2 w-10 overflow-hidden rounded-full bg-[#2a2723] sm:w-24">
+                <div className="h-2 w-11 overflow-hidden rounded-full bg-[#2a2723] sm:w-24">
                   <div
-                    className={`h-full rounded-full transition-[width] duration-150 ${
-                      danger ? 'bg-[var(--stamp)]' : 'bg-[var(--ticker)]'
-                    }`}
-                    style={{ width: `${Math.max(6, bearPct)}%` }}
-                  />
-                </div>
-              </div>
-              {danger && (
-                <div className="stamp pulse-slow mt-1.5 !px-2 !py-0.5 !text-[10px]">BEAR CLOSE</div>
-              )}
+                    className={`h-full rounded-full ${danger ? 'bg-[var(--stamp)]' : 'bg-[var(--ticker)]'}`}
+                    style={{ width: `${Math.max(6, bearPct)}
               {p.fasterCueActive && !danger && (
                 <div className="animate-card mt-1.5 rounded-full border border-[var(--ticker)] bg-[rgba(14,13,12,0.88)] px-2.5 py-0.5 f-plex text-[10px] font-semibold tracking-[0.16em] text-[var(--ticker)]">
                   FASTER
                 </div>
+              )}%` }}
+                  />
+                </div>
+              </div>
+              {danger && (
+                <div className="stamp pulse-slow mt-1.5 !px-2 !py-0.5 !text-[11px]">BEAR CLOSE</div>
               )}
             </div>
 
@@ -223,7 +221,7 @@ export function Hud(p: HudProps) {
                 onClick={p.onToggleMute}
                 onPointerDown={stop}
                 onPointerUp={stop}
-                className="btn-bronze !h-[38px] !w-[38px] !min-h-0 !px-0"
+                className="btn-bronze !h-10 !w-10 !min-h-0 !px-0"
               >
                 {p.muted ? (
                   <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -243,14 +241,14 @@ export function Hud(p: HudProps) {
                 onClick={p.onPauseToggle}
                 onPointerDown={stop}
                 onPointerUp={stop}
-                className="btn-bronze !h-[38px] !w-[38px] !min-h-0 !px-0"
+                className="btn-bronze !h-10 !w-10 !min-h-0 !px-0"
               >
                 {p.paused ? (
-                  <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor">
                     <path d="M4 2l10 6-10 6z" />
                   </svg>
                 ) : (
-                  <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor">
                     <rect x="3" y="2" width="3.4" height="12" rx="1" />
                     <rect x="9.6" y="2" width="3.4" height="12" rx="1" />
                   </svg>
@@ -259,21 +257,21 @@ export function Hud(p: HudProps) {
             </div>
           </div>
 
-          {/* Short Intro stamp slam (< 1.65 s) in upper sky */}
+          {/* Short Intro stamp slam (< 2 s): GO + Location banner */}
           {p.introActive && !p.paused && (
-            <div className="pointer-events-none fixed inset-x-0 top-[18%] z-20 flex flex-col items-center gap-1.5 text-center">
-              <div className="stamp animate-stamp !text-[36px] [@media(max-height:460px)]:!text-[28px]">
+            <div className="pointer-events-none fixed inset-x-0 top-[24%] z-20 flex flex-col items-center gap-2 text-center">
+              <div className="stamp animate-stamp !text-[40px] [@media(max-height:480px)]:!text-[30px]">
                 GO!
               </div>
-              <div className="chip !border-[var(--gold)] !text-[10px]">{locDef.banner}</div>
+              <div className="chip !border-[var(--gold)] !text-[11px]">{locDef.banner}</div>
             </div>
           )}
 
           {/* First-jump gentle hint (permanently dismissed after first jump) */}
           {p.showFirstJumpHint && !p.introActive && !p.paused && (
-            <div className="pointer-events-none fixed inset-x-0 top-[20%] z-20 flex justify-center px-3">
-              <span className="chip pulse-slow !border-[var(--gold)] !text-[10px]">
-                TAP OR JUMP TO CLEAR OBSTACLES
+            <div className="pointer-events-none fixed inset-x-0 top-[28%] z-20 flex justify-center">
+              <span className="chip pulse-slow !border-[var(--gold)] !text-[11px]">
+                TAP SCREEN OR JUMP TO CLEAR OBSTACLES
               </span>
             </div>
           )}
@@ -289,21 +287,21 @@ export function Hud(p: HudProps) {
             onPointerUp={stop}
             className="pointer-events-auto fixed inset-0 z-30 flex flex-col items-center justify-center gap-4 bg-[rgba(14,13,12,0.78)] px-4 text-center"
           >
-            <div className="stamp animate-stamp !text-[40px] [@media(max-height:460px)]:!text-[32px]">
+            <div className="stamp animate-stamp !text-[42px] [@media(max-height:480px)]:!text-[34px]">
               PAUSED
             </div>
             <div className="flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
                 onClick={p.onPauseToggle}
-                className="btn-bronze btn-primary !min-h-[46px] !px-8"
+                className="btn-bronze btn-primary !min-h-[48px] !px-8"
               >
                 RESUME
               </button>
               <button
                 type="button"
                 onClick={p.onQuitToStart}
-                className="btn-bronze !min-h-[46px] !px-6"
+                className="btn-bronze !min-h-[48px] !px-6"
               >
                 QUIT TO START
               </button>
@@ -312,105 +310,102 @@ export function Hud(p: HudProps) {
         </>
       )}
 
-      {/* Compact CAUGHT card (<= 45% portrait height, seated cleanly above the caught bull & bear) */}
+      {/* Game Over (CAUGHT.) — positioned cleanly in upper region so caught pose stays visible */}
       {p.showGameOver && p.result && (
         <>
           <BackButton />
           <div
             onPointerDown={stop}
             onPointerUp={stop}
-            className="pointer-events-none fixed inset-x-0 top-[max(env(safe-area-inset-top),6px)] z-30 flex justify-center px-3 pt-11 [@media(max-height:480px)]:pt-1.5"
+            className="pointer-events-none fixed inset-x-0 top-[max(env(safe-area-inset-top),8px)] z-30 flex justify-center px-3 pt-10 [@media(max-height:480px)]:pt-2"
           >
-            <div className="plate animate-card pointer-events-auto w-full max-w-[348px] px-3.5 py-2.5 text-center [@media(max-height:480px)]:max-w-lg [@media(max-height:480px)]:px-3.5 [@media(max-height:480px)]:py-2">
-              {/* Row 1: CAUGHT stamp + score + record badges */}
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <span className="stamp animate-stamp !px-2.5 !py-0.5 !text-[20px] [@media(max-height:480px)]:!text-[16px]">
+            <div className="plate pointer-events-auto w-full max-w-sm px-4 py-3 text-center [@media(max-height:480px)]:max-w-xl [@media(max-height:480px)]:px-4 [@media(max-height:480px)]:py-2.5">
+              {/* Top row: CAUGHT stamp + score + stamps */}
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                <span className="stamp animate-stamp !px-3 !py-0.5 !text-[22px] [@media(max-height:480px)]:!text-[18px]">
                   CAUGHT
                 </span>
-                <div className="f-anton text-[40px] leading-none tabular-nums text-[var(--newsprint)] [@media(max-height:480px)]:text-[30px]">
+                <div className="f-anton text-[44px] leading-none tabular-nums text-[var(--newsprint)] [@media(max-height:480px)]:text-[34px]">
                   {Math.floor(p.result.score).toLocaleString()}
                 </div>
                 {p.result.isNewBest && (
-                  <span className="f-anton rounded border-2 border-[var(--ticker)] bg-[rgba(47,210,122,0.16)] px-1.5 py-0.5 text-[11px] tracking-wider text-[var(--ticker)]">
+                  <span className="f-anton rounded border-2 border-[var(--ticker)] bg-[rgba(47,210,122,0.16)] px-2 py-0.5 text-[12px] tracking-wider text-[var(--ticker)]">
                     NEW BEST
                   </span>
                 )}
                 {p.result.weeklyBeaten && (
-                  <span className="f-anton rounded border-2 border-[var(--stamp)] bg-[rgba(194,59,34,0.2)] px-1.5 py-0.5 text-[11px] tracking-wider text-[var(--stamp)]">
-                    WEEKLY
+                  <span className="f-anton rounded border-2 border-[var(--stamp)] bg-[rgba(194,59,34,0.18)] px-2 py-0.5 text-[12px] tracking-wider text-[var(--stamp)]">
+                    CHALLENGE BEATEN
                   </span>
                 )}
               </div>
 
-              {/* Row 2: Rank & Location */}
-              <div className="f-plex mt-1 text-[10px] font-semibold tracking-[0.12em] text-[var(--gold)]">
+              <div className="f-plex mt-1 text-[10px] font-semibold tracking-[0.14em] text-[var(--gold)]">
                 RANK: {getRankForScore(p.result.score).title} · {locDef.name}
                 {p.result.isDaily ? ' · DAILY' : ''}
               </div>
 
-              {/* Row 3: 4-cell breakdown */}
-              <div className="mt-2 grid grid-cols-4 gap-1.5 [@media(max-height:480px)]:mt-1.5">
-                <div className="rounded border border-[var(--bronze)]/50 bg-[rgba(14,13,12,0.75)] px-1 py-1">
+              {/* 4-cell breakdown */}
+              <div className="mt-2.5 grid grid-cols-4 gap-1.5 [@media(max-height:480px)]:mt-1.5">
+                <div className="rounded border border-[var(--bronze)]/50 bg-[rgba(14,13,12,0.72)] px-1.5 py-1">
                   <div className="f-plex text-[8px] tracking-wider text-[var(--gold)]">DIST</div>
-                  <div className="f-anton text-[15px] leading-tight tabular-nums text-[var(--newsprint)]">
+                  <div className="f-anton text-[16px] leading-tight tabular-nums text-[var(--newsprint)]">
                     {Math.floor(p.result.distanceScore)}
                   </div>
                 </div>
-                <div className="rounded border border-[var(--bronze)]/50 bg-[rgba(14,13,12,0.75)] px-1 py-1">
+                <div className="rounded border border-[var(--bronze)]/50 bg-[rgba(14,13,12,0.72)] px-1.5 py-1">
                   <div className="f-plex text-[8px] tracking-wider text-[var(--gold)]">
                     COINS x{p.result.maxCombo}
                   </div>
-                  <div className="f-anton text-[15px] leading-tight tabular-nums text-[var(--newsprint)]">
+                  <div className="f-anton text-[16px] leading-tight tabular-nums text-[var(--newsprint)]">
                     {p.result.coins}
                   </div>
                 </div>
-                <div className="rounded border border-[var(--bronze)]/50 bg-[rgba(14,13,12,0.75)] px-1 py-1">
+                <div className="rounded border border-[var(--bronze)]/50 bg-[rgba(14,13,12,0.72)] px-1.5 py-1">
                   <div className="f-plex text-[8px] tracking-wider text-[var(--gold)]">CLOSE</div>
-                  <div className="f-anton text-[15px] leading-tight tabular-nums text-[var(--newsprint)]">
+                  <div className="f-anton text-[16px] leading-tight tabular-nums text-[var(--newsprint)]">
                     {p.result.closeCalls}
                   </div>
                 </div>
-                <div className="rounded border border-[var(--bronze)]/50 bg-[rgba(14,13,12,0.75)] px-1 py-1">
+                <div className="rounded border border-[var(--bronze)]/50 bg-[rgba(14,13,12,0.72)] px-1.5 py-1">
                   <div className="f-plex text-[8px] tracking-wider text-[var(--gold)]">ARCS</div>
-                  <div className="f-anton text-[15px] leading-tight tabular-nums text-[var(--newsprint)]">
+                  <div className="f-anton text-[16px] leading-tight tabular-nums text-[var(--newsprint)]">
                     {p.result.perfectArcs}
                   </div>
                 </div>
               </div>
 
-              {/* Row 4 & 5: Primary RUN AGAIN + 3 compact secondary actions */}
-              <div className="mt-2 flex flex-col gap-1.5 [@media(max-height:480px)]:mt-1.5 [@media(max-height:480px)]:flex-row">
+              {/* Action buttons */}
+              <div className="mt-2.5 grid grid-cols-2 gap-2 [@media(max-height:480px)]:mt-2 [@media(max-height:480px)]:grid-cols-4">
                 <button
                   type="button"
                   disabled={!p.canTapRestart}
                   onClick={p.onRunAgain}
-                  className="btn-bronze btn-primary w-full !min-h-[42px] !text-[1rem] disabled:opacity-60 [@media(max-height:480px)]:!min-h-[36px] [@media(max-height:480px)]:w-auto [@media(max-height:480px)]:flex-1 [@media(max-height:480px)]:!text-[0.9rem]"
+                  className="btn-bronze btn-primary col-span-2 !min-h-[44px] !text-[1rem] disabled:opacity-60 [@media(max-height:480px)]:col-span-1 [@media(max-height:480px)]:!min-h-[38px] [@media(max-height:480px)]:!px-2 [@media(max-height:480px)]:!text-[0.9rem]"
                 >
                   {p.canTapRestart ? 'RUN AGAIN' : '...'}
                 </button>
-                <div className="grid grid-cols-3 gap-1.5 [@media(max-height:480px)]:flex-[1.4]">
-                  <button
-                    type="button"
-                    onClick={p.onQuitToStart}
-                    className="btn-bronze !min-h-[36px] !px-1.5 !text-[9px] !tracking-[0.08em]"
-                  >
-                    LOCATION
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleShareCard}
-                    className="btn-bronze !min-h-[36px] !px-1.5 !text-[9px] !tracking-[0.08em]"
-                  >
-                    {shareNote ?? 'SHARE'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handlePostOnX}
-                    className="btn-bronze !min-h-[36px] !px-1.5 !text-[9px] !tracking-[0.08em]"
-                  >
-                    POST X
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={p.onQuitToStart}
+                  className="btn-bronze !min-h-[40px] !px-2.5 !text-[10px] [@media(max-height:480px)]:!min-h-[38px]"
+                >
+                  LOCATION
+                </button>
+                <button
+                  type="button"
+                  onClick={handleShareCard}
+                  className="btn-bronze !min-h-[40px] !px-2.5 !text-[10px] [@media(max-height:480px)]:!min-h-[38px]"
+                >
+                  {shareNote ?? 'SHARE CARD'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePostOnX}
+                  className="btn-bronze col-span-2 !min-h-[38px] !px-3 !text-[10px] [@media(max-height:480px)]:col-span-1"
+                >
+                  POST ON X
+                </button>
               </div>
             </div>
           </div>

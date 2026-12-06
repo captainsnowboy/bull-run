@@ -402,7 +402,7 @@ export default function App() {
     if (sim) {
       restartRun(sim);
       sim.director.enabled = false;
-      sim.pace = 0.48;
+      sim.pace = computePace(0);
       sim.locationSpeedMult = 1;
     }
     setUi((u) => ({
@@ -592,7 +592,7 @@ export default function App() {
             }
           } else {
             sim.director.enabled = false;
-            sim.pace = 0.48;
+            sim.pace = computePace(0);
           }
 
           const inp = inputStateRef.current;

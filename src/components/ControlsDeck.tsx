@@ -32,14 +32,14 @@ export function ControlsDeck({
 
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex items-end justify-between gap-3 px-4"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex items-end justify-between gap-2 px-3"
       style={{
-        paddingBottom: 'max(0.85rem, env(safe-area-inset-bottom, 0px))',
-        paddingLeft: 'max(1rem, env(safe-area-inset-left, 0px))',
-        paddingRight: 'max(1rem, env(safe-area-inset-right, 0px))',
+        paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))',
+        paddingLeft: 'max(0.85rem, env(safe-area-inset-left, 0px))',
+        paddingRight: 'max(0.85rem, env(safe-area-inset-right, 0px))',
       }}
     >
-      {/* Left thumb: 84px circular DODGE pad (hold, pointerId isolated) */}
+      {/* Left thumb: DODGE (hold, pointerId isolated) */}
       <button
         type="button"
         aria-label="Dodge (hold)"
@@ -69,27 +69,16 @@ export function ControlsDeck({
             onDodgeChange(false);
           }
         }}
-        className="btn-bronze pointer-events-auto !h-[84px] !w-[84px] !min-h-0 flex-col !gap-0.5 !rounded-full !p-0 [@media(max-height:460px)]:!h-[64px] [@media(max-height:460px)]:!w-[64px]"
+        className="btn-bronze pointer-events-auto !min-h-[56px] min-w-[112px] !rounded-xl !px-4 active:!translate-y-[2px] [@media(max-height:480px)]:!min-h-[46px] [@media(max-height:480px)]:min-w-[96px]"
       >
-        <svg
-          viewBox="0 0 16 16"
-          className="h-4 w-4 text-[var(--gold)] [@media(max-height:460px)]:h-3.5 [@media(max-height:460px)]:w-3.5"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
+        <svg viewBox="0 0 16 16" className="h-4 w-4 text-[var(--gold)]" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M8 3v10" />
           <path d="M4 9l4 4 4-4" />
         </svg>
-        <span className="f-anton text-[15px] leading-none tracking-wider [@media(max-height:460px)]:text-[12px]">
-          DODGE
-        </span>
+        <span className="f-anton text-[18px] tracking-wider [@media(max-height:480px)]:text-[15px]">DODGE</span>
       </button>
 
-      {/* Center: 68px circular CHARGE radial ring (0..12, pulses gold when ready) */}
+      {/* Center: CHARGE radial ring (fills 0..12, pulses gold when ready) */}
       <button
         type="button"
         aria-label={ready ? 'Activate Charge' : `Charge ${chargeMeter} of ${CHARGE_MAX}`}
@@ -97,12 +86,12 @@ export function ControlsDeck({
           e.stopPropagation();
           onCharge();
         }}
-        className={`pointer-events-auto relative flex h-[68px] w-[68px] shrink-0 items-center justify-center rounded-full border-[3px] bg-[rgba(14,13,12,0.92)] shadow-[4px_4px_0_rgba(201,123,26,0.45)] transition active:translate-x-[2px] active:translate-y-[2px] [@media(max-height:460px)]:h-[54px] [@media(max-height:460px)]:w-[54px] ${
+        className={`pointer-events-auto relative flex h-[66px] w-[66px] shrink-0 items-center justify-center rounded-full border-3 bg-[rgba(14,13,12,0.92)] transition [@media(max-height:480px)]:h-[54px] [@media(max-height:480px)]:w-[54px] ${
           chargeActive
-            ? 'scale-105 border-[var(--ticker)] shadow-[0_0_0_4px_rgba(47,210,122,0.35)]'
+            ? 'scale-105 border-[var(--gold)] shadow-[0_0_0_4px_rgba(242,178,74,0.35)]'
             : ready
               ? 'pulse-slow border-[var(--gold)] shadow-[0_0_0_4px_rgba(242,178,74,0.4)]'
-              : 'border-[var(--bronze)]/80'
+              : 'border-[var(--bronze)]/70'
         }`}
       >
         <svg viewBox="0 0 58 58" className="h-full w-full -rotate-90" aria-hidden="true">
@@ -121,12 +110,8 @@ export function ControlsDeck({
         </svg>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center leading-none">
           <span
-            className={`f-anton text-[12px] tracking-wider [@media(max-height:460px)]:text-[10px] ${
-              chargeActive
-                ? 'text-[var(--ticker)]'
-                : ready
-                  ? 'text-[var(--gold)]'
-                  : 'text-[var(--newsprint)]'
+            className={`f-anton text-[12px] tracking-wider [@media(max-height:480px)]:text-[10px] ${
+              chargeActive || ready ? 'text-[var(--gold)]' : 'text-[var(--newsprint)]'
             }`}
           >
             {chargeActive ? 'RUSH' : 'CHARGE'}
@@ -137,7 +122,7 @@ export function ControlsDeck({
         </div>
       </button>
 
-      {/* Right thumb: 96px circular JUMP primary pad (instant on pointerdown) */}
+      {/* Right thumb: JUMP (instant on pointerdown) */}
       <button
         type="button"
         aria-label="Jump"
@@ -145,24 +130,13 @@ export function ControlsDeck({
           e.stopPropagation();
           onJump();
         }}
-        className="btn-bronze btn-primary pointer-events-auto !h-[96px] !w-[96px] !min-h-0 flex-col !gap-0.5 !rounded-full !p-0 [@media(max-height:460px)]:!h-[72px] [@media(max-height:460px)]:!w-[72px]"
+        className="btn-bronze btn-primary pointer-events-auto !min-h-[56px] min-w-[112px] !rounded-xl !px-4 [@media(max-height:480px)]:!min-h-[46px] [@media(max-height:480px)]:min-w-[96px]"
       >
-        <svg
-          viewBox="0 0 16 16"
-          className="h-5 w-5 [@media(max-height:460px)]:h-4 [@media(max-height:460px)]:w-4"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
+        <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M8 13V3" />
           <path d="M4 7l4-4 4 4" />
         </svg>
-        <span className="f-anton text-[18px] leading-none tracking-wider [@media(max-height:460px)]:text-[14px]">
-          JUMP
-        </span>
+        <span className="f-anton text-[18px] tracking-wider [@media(max-height:480px)]:text-[15px]">JUMP</span>
       </button>
     </div>
   );

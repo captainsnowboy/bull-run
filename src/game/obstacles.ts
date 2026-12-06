@@ -227,6 +227,11 @@ function put(
   dx: number,
   opts: { vx?: number; variant?: number; phase?: number } = {},
 ): Obstacle | null {
+  // no human runners: a stack of crates stands in for the old trader
+  if (kind === 'trader') {
+    kind = 'crates';
+    opts = { ...opts, vx: 0 };
+  }
   const o = alloc(pool);
   if (!o) return null;
   const [sw, sh] = SIZES[kind];

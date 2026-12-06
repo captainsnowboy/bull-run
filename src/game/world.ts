@@ -540,21 +540,21 @@ function lin(
 
 function paintStreetFar(c: CanvasRenderingContext2D, W: number, H: number, p: StreetPalette, seed: number): void {
   const rand = rng(seed);
-  // Lighter, bluer atmospheric far row peeking cleanly through building gaps
+  // Distant lower city blocks seen through gaps between the huge foreground facades
   const blocks = [
-    { x: 10, w: 106, h: 0.78, side: 14 },
-    { x: 132, w: 124, h: 0.92, side: 16 },
-    { x: 266, w: 108, h: 0.72, side: 14 },
-    { x: 388, w: 132, h: 0.85, side: 16 },
-    { x: 534, w: 118, h: 0.96, side: 16 },
-    { x: 668, w: 126, h: 0.74, side: 14 },
-    { x: 810, w: 118, h: 0.88, side: 16 },
-    { x: 942, w: 108, h: 0.71, side: 14 },
-    { x: 1062, w: 96, h: 0.82, side: 14 },
+    { x: 18, w: 96, h: 0.72, side: 14 },
+    { x: 124, w: 122, h: 0.86, side: 16 },
+    { x: 258, w: 108, h: 0.66, side: 14 },
+    { x: 382, w: 136, h: 0.8, side: 18 },
+    { x: 534, w: 118, h: 0.9, side: 16 },
+    { x: 668, w: 130, h: 0.7, side: 16 },
+    { x: 814, w: 114, h: 0.84, side: 16 },
+    { x: 944, w: 106, h: 0.68, side: 14 },
+    { x: 1062, w: 96, h: 0.78, side: 14 },
   ];
   const sx = W / 1176;
-  c.lineWidth = 1.4;
-  c.strokeStyle = p.isDark ? 'rgba(9,13,28,0.55)' : 'rgba(65,92,122,0.28)';
+  c.lineWidth = 1.6;
+  c.strokeStyle = p.isDark ? '#0B0E1D' : 'rgba(14,13,12,0.45)';
 
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i];
@@ -568,41 +568,43 @@ function paintStreetFar(c: CanvasRenderingContext2D, W: number, H: number, p: St
     c.fillRect(x, y, w, bh + 2);
     c.strokeRect(x, y, w, bh + 2);
 
-    // Subtle 3D side face on far towers
+    // 3D side strip
     c.fillStyle = p.farSide;
     c.beginPath();
     c.moveTo(x + w, y);
-    c.lineTo(x + w + side, y + 8);
+    c.lineTo(x + w + side, y + 10);
     c.lineTo(x + w + side, H + 2);
     c.lineTo(x + w, H + 2);
     c.closePath();
     c.fill();
+    c.stroke();
 
-    // Soft atmospheric window grid
+    // distant window grid
     const cols = Math.max(2, Math.floor((w - 14) / 16));
     const rows = Math.max(3, Math.floor((bh - 18) / 22));
     const gx = (w - 14) / cols;
-    c.globalAlpha = p.isDark ? 0.8 : 0.45;
     for (let r = 0; r < rows; r++) {
       for (let k = 0; k < cols; k++) {
-        c.fillStyle = rand() < p.litProb * 0.55 ? p.winLit : p.farWin;
+        c.fillStyle = rand() < p.litProb * 0.6 ? p.winLit : p.farWin;
         c.fillRect(x + 7 + k * gx, y + 10 + r * 20, Math.max(5, gx - 6), 11);
       }
     }
-    c.globalAlpha = 1;
   }
 
-  // Distant skybridge connectors
+  // Overhead distant skybridges spanning between blocks
   const bridges = [
-    { x0: 252 * sx, x1: 274 * sx, y: H * 0.34 },
-    { x0: 650 * sx, x1: 682 * sx, y: H * 0.28 },
-    { x0: 924 * sx, x1: 952 * sx, y: H * 0.4 },
+    { x0: 244 * sx, x1: 268 * sx, y: H * 0.42 },
+    { x0: 650 * sx, x1: 682 * sx, y: H * 0.36 },
+    { x0: 928 * sx, x1: 954 * sx, y: H * 0.46 },
   ];
   for (const br of bridges) {
     c.fillStyle = p.farSide;
-    c.fillRect(br.x0 - 8, br.y, br.x1 - br.x0 + 16, 16);
-    c.fillStyle = 'rgba(14,13,12,0.14)';
-    c.fillRect(br.x0 - 8, br.y + 16, br.x1 - br.x0 + 16, 4);
+    c.fillRect(br.x0 - 8, br.y, br.x1 - br.x0 + 16, 18);
+    c.strokeRect(br.x0 - 8, br.y, br.x1 - br.x0 + 16, 18);
+    c.fillStyle = p.winLit;
+    c.globalAlpha = 0.45;
+    c.fillRect(br.x0 - 3, br.y + 4, br.x1 - br.x0 + 6, 8);
+    c.globalAlpha = 1;
   }
 }
 
@@ -621,9 +623,9 @@ function drawInkWindowGrid(
 ): void {
   const padX = 16;
   const availW = Math.max(24, w - padX * 2);
-  const gapX = Math.max(11, availW * 0.1);
+  const gapX = Math.max(10, availW * 0.08);
   const winW = Math.max(14, (availW - gapX * (cols - 1)) / cols);
-  const rows = Math.max(1, Math.floor((h - 10) / (winH + gapY)));
+  const rows = Math.max(1, Math.floor((h - 12) / (winH + gapY)));
 
   for (let r = 0; r < rows; r++) {
     const wy = y + r * (winH + gapY);
@@ -632,39 +634,39 @@ function drawInkWindowGrid(
       const wx = x + padX + k * (winW + gapX);
       const isLit = rand() < p.litProb;
 
-      // Subtle top recess shadow under lintel
+      // Window frame recess
       c.fillStyle = isLit ? p.winLit : p.winOff;
       c.fillRect(wx, wy, winW, winH);
-      c.fillStyle = 'rgba(14,13,12,0.22)';
-      c.fillRect(wx, wy, winW, 4);
 
-      // Subtle sky reflection highlight
-      c.fillStyle = isLit ? 'rgba(255,255,255,0.24)' : 'rgba(159,211,248,0.12)';
+      // Diagonal glass highlight on sky-lit / dark windows
+      c.fillStyle = isLit ? 'rgba(255,255,255,0.28)' : 'rgba(147,204,244,0.12)';
       c.beginPath();
-      c.moveTo(wx + 2, wy + 4);
-      c.lineTo(wx + winW * 0.56, wy + 4);
+      c.moveTo(wx + 2, wy + 2);
+      c.lineTo(wx + winW * 0.58, wy + 2);
       c.lineTo(wx + 2, wy + winH * 0.65);
       c.closePath();
       c.fill();
 
-      // Crisp 2.4 px ink border (clean geometric comic style matching TARGET)
+      // Mullion crossbar
+      c.fillStyle = INK;
+      c.fillRect(wx, wy + winH * 0.52, winW, 2.2);
+      c.fillRect(wx + winW * 0.5 - 1, wy, 2, winH);
+
+      // Crisp 2.4 px ink border
       c.lineWidth = 2.4;
       c.strokeStyle = INK;
       c.strokeRect(wx, wy, winW, winH);
 
       if (sill) {
         c.fillStyle = p.trimLight;
-        c.fillRect(wx - 2.5, wy + winH, winW + 5, 4.5);
-        c.fillStyle = 'rgba(14,13,12,0.24)';
-        c.fillRect(wx - 2, wy + winH + 4.5, winW + 4, 3);
-        c.lineWidth = 1.8;
-        c.strokeRect(wx - 2.5, wy + winH, winW + 5, 4.5);
+        c.fillRect(wx - 3, wy + winH, winW + 6, 5);
+        c.lineWidth = 2;
+        c.strokeRect(wx - 3, wy + winH, winW + 6, 5);
       }
     }
   }
 }
 
-/** Receding 3D darker side wall with angled narrow side windows (key 3D depth cue!). */
 function drawSideFace(
   c: CanvasRenderingContext2D,
   p: StreetPalette,
@@ -674,31 +676,28 @@ function drawSideFace(
   sideW: number,
   H: number,
   fillColor: string,
-  skewY = 18,
+  skewY = 14,
 ): void {
   c.fillStyle = fillColor;
   c.beginPath();
   c.moveTo(x, topY);
   c.lineTo(x + sideW, topY + skewY);
-  c.lineTo(x + sideW, H - 4);
+  c.lineTo(x + sideW, H + 2);
   c.lineTo(x, H + 2);
   c.closePath();
   c.fill();
-  // Dark corner shade strip right along the front-to-side corner
-  c.fillStyle = 'rgba(14,13,12,0.16)';
-  c.fillRect(x, topY, Math.min(5, sideW * 0.25), H - topY + 2);
-  c.lineWidth = 2.5;
+  c.lineWidth = 2.6;
   c.strokeStyle = INK;
   c.stroke();
 
   // Skewed narrow side windows
   const stepY = 58;
-  for (let wy = Math.max(14, topY + 26); wy < H - 88; wy += stepY) {
-    const ww = Math.max(6, sideW * 0.44);
-    const wx = x + sideW * 0.28;
-    const wh = 28;
-    const s = (skewY / Math.max(1, sideW)) * ww;
-    c.fillStyle = rand() < p.litProb * 0.45 ? p.winLit : p.winOff;
+  for (let wy = Math.max(16, topY + 28); wy < H - 95; wy += stepY) {
+    const ww = Math.max(7, sideW * 0.48);
+    const wx = x + sideW * 0.24;
+    const wh = 30;
+    const s = (skewY / sideW) * ww;
+    c.fillStyle = rand() < p.litProb * 0.5 ? p.winLit : p.winOff;
     c.beginPath();
     c.moveTo(wx, wy);
     c.lineTo(wx + ww, wy + s);
@@ -722,32 +721,39 @@ function drawGoldDoorway(
 ): void {
   const x = cx - dw / 2;
   const y = H - dh;
-  // Architectural bronze/stone outer doorway surround
+  // Outer bronze/gold architectural frame
   c.fillStyle = p.goldFrame;
-  c.fillRect(x - 6, y - 7, dw + 12, dh + 7);
-  c.lineWidth = 2.4;
+  c.fillRect(x - 8, y - 10, dw + 16, dh + 10);
+  c.lineWidth = 2.6;
   c.strokeStyle = INK;
-  c.strokeRect(x - 6, y - 7, dw + 12, dh + 7);
+  c.strokeRect(x - 8, y - 10, dw + 16, dh + 10);
 
-  // Pediment overhang + cast shadow
+  // Pediment cap over doorway
   c.fillStyle = p.trimLight;
-  c.fillRect(x - 10, y - 13, dw + 20, 6);
-  c.strokeRect(x - 10, y - 13, dw + 20, 6);
-  c.fillStyle = 'rgba(14,13,12,0.28)';
-  c.fillRect(x - 8, y - 7, dw + 16, 4);
+  c.fillRect(x - 12, y - 16, dw + 24, 7);
+  c.strokeRect(x - 12, y - 16, dw + 24, 7);
 
-  // Deep black door recess (just like TARGET!)
+  // Deep black door recess
   c.fillStyle = INK;
   c.fillRect(x, y, dw, dh);
 
-  // Subtle double door panels + handles
+  // Double door panels + gold handles
   c.strokeStyle = p.goldFrame;
-  c.lineWidth = 1.6;
-  c.strokeRect(x + 4, y + 12, dw / 2 - 5.5, dh - 16);
-  c.strokeRect(x + dw / 2 + 1.5, y + 12, dw / 2 - 5.5, dh - 16);
+  c.lineWidth = 2;
+  c.strokeRect(x + 4, y + 18, dw / 2 - 6, dh - 22);
+  c.strokeRect(x + dw / 2 + 2, y + 18, dw / 2 - 6, dh - 22);
   c.fillStyle = GOLD;
-  c.fillRect(x + dw / 2 - 5, y + dh * 0.56, 2.5, 8);
-  c.fillRect(x + dw / 2 + 2.5, y + dh * 0.56, 2.5, 8);
+  c.fillRect(x + dw / 2 - 6, y + dh * 0.55, 3, 10);
+  c.fillRect(x + dw / 2 + 3, y + dh * 0.55, 3, 10);
+
+  // Transom glass above doors
+  c.fillStyle = p.winLit;
+  c.globalAlpha = p.isDark ? 0.85 : 0.45;
+  c.fillRect(x + 4, y + 4, dw - 8, 10);
+  c.globalAlpha = 1;
+  c.strokeStyle = INK;
+  c.lineWidth = 2;
+  c.strokeRect(x + 4, y + 4, dw - 8, 10);
 }
 
 function drawStripedAwning(
@@ -765,13 +771,14 @@ function drawStripedAwning(
     c.fillStyle = i % 2 === 0 ? colorA : colorB;
     c.fillRect(x + i * sw, y, sw + 0.5, h);
   }
-  // Underside cast shadow onto storefront below
-  c.fillStyle = 'rgba(14,13,12,0.34)';
-  c.fillRect(x + 2, y + h, w - 4, 7);
-  c.lineWidth = 2.2;
+  // Scalloped lower hem shadow
+  c.fillStyle = 'rgba(14,13,12,0.28)';
+  c.fillRect(x, y + h, w, 5);
+  c.lineWidth = 2.4;
   c.strokeStyle = INK;
   c.strokeRect(x, y, w, h);
-  c.lineWidth = 1.1;
+  // Subtle vertical stripe lines
+  c.lineWidth = 1.2;
   for (let i = 1; i < stripes; i++) {
     c.beginPath();
     c.moveTo(x + i * sw, y);
@@ -780,29 +787,34 @@ function drawStripedAwning(
   }
 }
 
-function drawFireEscape(c: CanvasRenderingContext2D, x: number, yStart: number, w: number, H: number): void {
+function drawFireEscape(
+  c: CanvasRenderingContext2D,
+  x: number,
+  yStart: number,
+  w: number,
+  H: number,
+): void {
+  c.strokeStyle = INK;
+  c.lineWidth = 2.4;
   const levels = 3;
-  const stepY = 72;
+  const stepY = 74;
   for (let i = 0; i < levels; i++) {
     const ly = yStart + i * stepY;
-    if (ly > H - 108) break;
-    // Soft cast shadow under balcony
-    c.fillStyle = 'rgba(14,13,12,0.22)';
-    c.fillRect(x + 3, ly + 18, w, 6);
-    c.strokeStyle = INK;
-    c.lineWidth = 2.2;
-    c.strokeRect(x, ly, w, 17);
+    if (ly > H - 110) break;
+    // Balcony railing
+    c.strokeRect(x, ly, w, 18);
     for (let rx = x + 10; rx < x + w; rx += 10) {
       c.beginPath();
       c.moveTo(rx, ly);
-      c.lineTo(rx, ly + 17);
+      c.lineTo(rx, ly + 18);
       c.stroke();
     }
-    if (i < levels - 1 && ly + stepY <= H - 108) {
+    // Diagonal iron stair down to next balcony
+    if (i < levels - 1 && ly + stepY <= H - 110) {
       c.beginPath();
-      c.moveTo(x + 8, ly + 17);
+      c.moveTo(x + 8, ly + 18);
       c.lineTo(x + w - 10, ly + stepY);
-      c.moveTo(x + 15, ly + 17);
+      c.moveTo(x + 15, ly + 18);
       c.lineTo(x + w - 3, ly + stepY);
       c.stroke();
     }
@@ -817,14 +829,11 @@ function drawWallSign(
   text: string,
   nightGlow: boolean,
 ): void {
-  const h = 24;
-  // Subtle cast shadow under plaque
-  c.fillStyle = 'rgba(14,13,12,0.3)';
-  c.fillRect(x + 3, y + 4, w, h);
+  const h = 26;
   c.fillStyle = INK;
   c.fillRect(x, y, w, h);
   c.strokeStyle = nightGlow ? GOLD : BRONZE;
-  c.lineWidth = 2.2;
+  c.lineWidth = 2.4;
   c.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
   c.fillStyle = nightGlow ? TICKER : GOLD;
   c.font = '13px Anton, Impact, sans-serif';
@@ -834,19 +843,20 @@ function drawWallSign(
 }
 
 /**
- * Huge cropped Wall Street buildings filling 0 -> farSidewalkTop.
- * Deliberate street-alley sky gaps expose the lighter, bluer far skyline row.
+ * Hero close-up Wall Street facades filling screen height past the top edge.
+ * Leaves deliberate gaps so sky + distant building row peek through cleanly.
  */
 function paintStreetNear(c: CanvasRenderingContext2D, W: number, H: number, p: StreetPalette, seed: number): void {
   const rand = rng(seed);
   const sx = W / 1176;
 
-  type Recipe = 'classical' | 'slate' | 'brick' | 'sandstone';
+  // Carefully spaced across 1176 with clean sky gap at seam (x=0..18 and x=1154..1176)
+  type Recipe = 'brick' | 'classical' | 'sandstone' | 'slate';
   const specs: { x: number; w: number; side: number; recipe: Recipe; topCrop: number; sign?: string }[] = [
-    { x: 14, w: 230, side: 32, recipe: 'classical', topCrop: -24 },
-    { x: 304, w: 220, side: 30, recipe: 'slate', topCrop: -28, sign: BILLBOARDS[0] },
-    { x: 586, w: 222, side: 30, recipe: 'brick', topCrop: -22, sign: BILLBOARDS[1] },
-    { x: 868, w: 236, side: 30, recipe: 'sandstone', topCrop: -26, sign: BILLBOARDS[2] },
+    { x: 18, w: 204, side: 26, recipe: 'brick', topCrop: -18, sign: BILLBOARDS[0] },
+    { x: 288, w: 222, side: 28, recipe: 'classical', topCrop: -12, sign: BILLBOARDS[2] },
+    { x: 576, w: 196, side: 26, recipe: 'sandstone', topCrop: -16, sign: BILLBOARDS[1] },
+    { x: 838, w: 256, side: 28, recipe: 'slate', topCrop: -20, sign: BILLBOARDS[3] },
   ];
 
   for (let i = 0; i < specs.length; i++) {
@@ -854,197 +864,236 @@ function paintStreetNear(c: CanvasRenderingContext2D, W: number, H: number, p: S
     const x = sp.x * sx;
     const w = sp.w * sx;
     const side = sp.side * sx;
-    const topY = sp.topCrop;
+    const topY = sp.topCrop; // negative = rises off top edge of screen!
     const bodyH = H - topY + 2;
 
-    if (sp.recipe === 'classical') {
-      // Warm sandstone/limestone bank with huge columns & overhanging cornice (matching TARGET left building!)
-      c.fillStyle = p.sandFront;
-      c.fillRect(x, topY, w, bodyH);
-      c.lineWidth = 2.6;
-      c.strokeStyle = INK;
-      c.strokeRect(x, topY, w, bodyH);
-      drawSideFace(c, p, rand, x + w, topY, side, H, p.sandSide, 20);
-
-      // Upper classical windows
-      const entabY = Math.max(H * 0.34, H - 270);
-      drawInkWindowGrid(c, p, rand, x, 10, w, entabY - 26, 3, 46, 20, false);
-
-      // Heavy overhanging stone entablature & shadow underneath
-      c.fillStyle = 'rgba(14,13,12,0.28)';
-      c.fillRect(x, entabY + 28, w, 12);
-      c.fillStyle = p.limeFront;
-      c.fillRect(x - 6, entabY, w + 12, 28);
-      c.lineWidth = 2.4;
-      c.strokeStyle = INK;
-      c.strokeRect(x - 6, entabY, w + 12, 28);
-      // Entablature side return
-      c.fillStyle = p.limeSide;
-      c.beginPath();
-      c.moveTo(x + w + 6, entabY);
-      c.lineTo(x + w + 14, entabY + 5);
-      c.lineTo(x + w + 14, entabY + 32);
-      c.lineTo(x + w + 6, entabY + 28);
-      c.closePath();
-      c.fill();
-      c.stroke();
-
-      // 3 tall classical pilasters/columns spanning entablature down to ground base
-      const baseBandH = Math.max(76, Math.min(98, H * 0.22));
-      const baseBandY = H - baseBandH;
-      const colCount = 3;
-      const colW = Math.max(18, w * 0.095);
-      const colSpan = w - 42 - colW;
-      const colH = baseBandY - (entabY + 28);
-      for (let k = 0; k < colCount; k++) {
-        const cx = x + 21 + (colSpan * k) / (colCount - 1);
-        // Column cast shadow onto wall behind
-        c.fillStyle = 'rgba(14,13,12,0.18)';
-        c.fillRect(cx + colW, entabY + 28, 7, colH);
-        c.fillStyle = p.limeFront;
-        c.fillRect(cx, entabY + 28, colW, colH);
-        c.fillStyle = p.limeSide;
-        c.fillRect(cx + colW * 0.68, entabY + 28, colW * 0.32, colH);
-        c.lineWidth = 2.2;
-        c.strokeStyle = INK;
-        c.strokeRect(cx, entabY + 28, colW, colH);
-      }
-
-      // Ground-floor stone base & dark recessed lobby doorway
-      c.fillStyle = p.limeFront;
-      c.fillRect(x, baseBandY, w, baseBandH + 2);
-      c.strokeRect(x, baseBandY, w, baseBandH + 2);
-      drawGoldDoorway(c, p, x + w * 0.38, H, Math.min(58, w * 0.3), Math.min(72, baseBandH - 12));
-    } else if (sp.recipe === 'slate') {
-      // Tall cool grey Wall Street office tower (matching TARGET right building!)
-      c.fillStyle = p.slateFront;
-      c.fillRect(x, topY, w, bodyH);
-      c.lineWidth = 2.6;
-      c.strokeStyle = INK;
-      c.strokeRect(x, topY, w, bodyH);
-      drawSideFace(c, p, rand, x + w, topY, side, H, p.slateSide, 20);
-
-      // Stone belt course above ground floor
-      const baseBandH = Math.max(76, Math.min(96, H * 0.22));
-      const baseBandY = H - baseBandH;
-
-      // Crisp 3-column grid of large office windows
-      drawInkWindowGrid(c, p, rand, x + 4, 8, w - 8, baseBandY - 20, 3, 48, 22, false);
-
-      // Ledge overhang + drop shadow above ground floor
-      c.fillStyle = 'rgba(14,13,12,0.26)';
-      c.fillRect(x, baseBandY + 8, w, 9);
-      c.fillStyle = p.trimLight;
-      c.fillRect(x - 5, baseBandY, w + 10, 9);
-      c.lineWidth = 2.4;
-      c.strokeStyle = INK;
-      c.strokeRect(x - 5, baseBandY, w + 10, 9);
-
-      // Ground floor stone face + dark doorway
-      c.fillStyle = p.slateSide;
-      c.fillRect(x, baseBandY + 9, w, baseBandH - 7);
-      c.strokeRect(x, baseBandY + 9, w, baseBandH - 7);
-      drawGoldDoorway(c, p, x + w * 0.56, H, Math.min(54, w * 0.28), Math.min(68, baseBandH - 16));
-      if (sp.sign) drawWallSign(c, x + 16, baseBandY - 32, Math.min(w - 32, 160), sp.sign, p.isDark);
-    } else if (sp.recipe === 'brick') {
-      // Terracotta Wall Street brick facade with fire escape & striped shopfront awning
+    if (sp.recipe === 'brick') {
+      // Red brick facade
       c.fillStyle = p.brickFront;
       c.fillRect(x, topY, w, bodyH);
-      c.fillStyle = 'rgba(14,13,12,0.11)';
-      for (let by = Math.max(0, topY); by < H - 86; by += 14) {
-        c.fillRect(x + 2, by, w - 4, 1.4);
+      // Horizontal brick courses (subtle)
+      c.fillStyle = 'rgba(14,13,12,0.12)';
+      for (let by = Math.max(0, topY); by < H - 88; by += 14) {
+        c.fillRect(x + 2, by, w - 4, 1.5);
       }
-
-      const baseBandH = Math.max(78, Math.min(96, H * 0.22));
-      const baseBandY = H - baseBandH;
-
+      // Rusticated stone ground floor
       c.fillStyle = p.limeSide;
-      c.fillRect(x, baseBandY, w, baseBandH + 2);
+      c.fillRect(x, H - 92, w, 94);
       c.lineWidth = 2.6;
       c.strokeStyle = INK;
-      c.strokeRect(x, topY, w, bodyH);
-      c.strokeRect(x, baseBandY, w, baseBandH + 2);
+      c.strokeRect(x, H - 92, w, 94);
 
-      // Cornice band + drop shadow
-      c.fillStyle = 'rgba(14,13,12,0.28)';
-      c.fillRect(x, baseBandY + 2, w, 9);
+      // Ledge cornice above ground floor & mid-floor
       c.fillStyle = p.trimLight;
-      c.fillRect(x - 5, baseBandY - 8, w + 10, 9);
-      c.strokeRect(x - 5, baseBandY - 8, w + 10, 9);
+      c.fillRect(x - 5, H - 100, w + 10, 9);
+      c.strokeRect(x - 5, H - 100, w + 10, 9);
+      c.fillRect(x - 4, H * 0.42, w + 8, 8);
+      c.strokeRect(x - 4, H * 0.42, w + 8, 8);
 
-      drawSideFace(c, p, rand, x + w, topY, side, H, p.brickSide, 20);
-      drawInkWindowGrid(c, p, rand, x, 12, w, baseBandY - 26, 3, 44, 22, true);
-      drawFireEscape(c, x + 12, Math.max(30, H * 0.22), w * 0.46, H);
+      // Outline entire facade
+      c.lineWidth = 2.8;
+      c.strokeStyle = INK;
+      c.strokeRect(x, topY, w, bodyH);
 
-      // Storefront + awning + door
-      drawGoldDoorway(c, p, x + w * 0.74, H, Math.min(46, w * 0.24), Math.min(66, baseBandH - 14));
-      const sw = w * 0.44;
+      // Side 3D face
+      drawSideFace(c, p, rand, x + w, topY, side, H, p.brickSide, 16);
+
+      // Windows above ground floor
+      drawInkWindowGrid(c, p, rand, x, 14, w, H - 122, 3, 44, 22, true);
+
+      // Iron fire escape on left half
+      drawFireEscape(c, x + 12, Math.max(36, H * 0.24), w * 0.44, H);
+
+      // Ground floor storefront + striped awning + door
+      const doorX = x + w * 0.74;
+      drawGoldDoorway(c, p, doorX, H, Math.min(46, w * 0.23), 72);
+      // Shop window
+      const sw = w * 0.46;
       c.fillStyle = p.isDark ? p.winLit : p.winOff;
-      c.fillRect(x + 12, H - 58, sw, 48);
-      c.lineWidth = 2.2;
-      c.strokeStyle = INK;
-      c.strokeRect(x + 12, H - 58, sw, 48);
-      drawStripedAwning(c, x + 9, H - 74, sw + 6, 17, p.awningA, p.awningStripe);
-      if (sp.sign) drawWallSign(c, x + 14, baseBandY - 38, Math.min(w - 28, 166), sp.sign, p.isDark);
-    } else {
-      // Limestone & sandstone commercial exchange with balcony shadow + ticker strip
-      c.fillStyle = p.limeFront;
-      c.fillRect(x, topY, w, bodyH);
-      c.lineWidth = 2.6;
-      c.strokeStyle = INK;
-      c.strokeRect(x, topY, w, bodyH);
-      drawSideFace(c, p, rand, x + w, topY, side, H, p.limeSide, 20);
-
-      const baseBandH = Math.max(78, Math.min(98, H * 0.22));
-      const baseBandY = H - baseBandH;
-
-      // Upper windows
-      drawInkWindowGrid(c, p, rand, x + 4, 10, w - 8, baseBandY - 36, 4, 42, 20, true);
-
-      // Balcony / cornice with crisp cast shadow
-      const balcY = Math.max(H * 0.44, baseBandY - 126);
-      c.fillStyle = 'rgba(14,13,12,0.26)';
-      c.fillRect(x, balcY + 12, w, 10);
-      c.fillStyle = p.trimLight;
-      c.fillRect(x - 6, balcY, w + 12, 12);
+      c.fillRect(x + 12, H - 68, sw, 56);
+      c.fillStyle = 'rgba(255,255,255,0.2)';
+      c.beginPath();
+      c.moveTo(x + 12, H - 68);
+      c.lineTo(x + 12 + sw * 0.5, H - 68);
+      c.lineTo(x + 12, H - 20);
+      c.closePath();
+      c.fill();
       c.lineWidth = 2.4;
       c.strokeStyle = INK;
-      c.strokeRect(x - 6, balcY, w + 12, 12);
+      c.strokeRect(x + 12, H - 68, sw, 56);
+      drawStripedAwning(c, x + 9, H - 84, sw + 6, 18, p.awningA, p.awningStripe);
+      if (sp.sign) drawWallSign(c, x + 14, H - 134, Math.min(w - 28, 174), sp.sign, p.isDark);
+    } else if (sp.recipe === 'classical') {
+      // Limestone classical Wall Street Exchange building with columns & balcony
+      c.fillStyle = p.limeFront;
+      c.fillRect(x, topY, w, bodyH);
+      c.lineWidth = 2.8;
+      c.strokeStyle = INK;
+      c.strokeRect(x, topY, w, bodyH);
+      drawSideFace(c, p, rand, x + w, topY, side, H, p.limeSide, 16);
+
+      // Upper classical windows
+      const balconyY = Math.max(H * 0.46, H - 256);
+      drawInkWindowGrid(c, p, rand, x, 14, w, balconyY - 34, 4, 42, 20, true);
+
+      // Heavy stone entablature & balcony slab
+      c.fillStyle = p.trimLight;
+      c.fillRect(x - 7, balconyY - 14, w + 14, 16);
+      c.lineWidth = 2.6;
+      c.strokeStyle = INK;
+      c.strokeRect(x - 7, balconyY - 14, w + 14, 16);
+      // Balustrade rail
+      c.fillStyle = p.limeSide;
+      c.fillRect(x - 3, balconyY - 30, w + 6, 16);
+      c.strokeRect(x - 3, balconyY - 30, w + 6, 16);
+      for (let bx = x + 10; bx < x + w - 6; bx += 16) {
+        c.fillStyle = INK;
+        c.fillRect(bx, balconyY - 28, 3, 12);
+      }
+
+      // Recessed dark portico behind the columns
+      c.fillStyle = p.isDark ? '#1A1E2F' : '#4C4A46';
+      c.fillRect(x + 10, balconyY + 2, w - 20, H - balconyY - 14);
+      c.strokeRect(x + 10, balconyY + 2, w - 20, H - balconyY - 14);
+
+      // Grand doorway inside portico
+      drawGoldDoorway(c, p, x + w / 2, H - 14, Math.min(54, w * 0.28), 78);
+
+      // 4 tall fluted columns
+      const colCount = 4;
+      const colW = Math.max(15, w * 0.085);
+      const spanCols = w - 34 - colW;
+      const colH = H - balconyY - 18;
+      for (let k = 0; k < colCount; k++) {
+        const cx = x + 17 + (spanCols * k) / (colCount - 1);
+        c.fillStyle = p.trimLight;
+        c.fillRect(cx, balconyY + 4, colW, colH);
+        // Right shadow strip on column
+        c.fillStyle = p.limeSide;
+        c.fillRect(cx + colW * 0.65, balconyY + 4, colW * 0.35, colH);
+        // Fluting lines
+        c.fillStyle = 'rgba(14,13,12,0.35)';
+        c.fillRect(cx + colW * 0.3, balconyY + 12, 1.5, colH - 22);
+        c.fillRect(cx + colW * 0.56, balconyY + 12, 1.5, colH - 22);
+        c.lineWidth = 2.4;
+        c.strokeStyle = INK;
+        c.strokeRect(cx, balconyY + 4, colW, colH);
+        // Capital & plinth
+        c.fillStyle = p.trimLight;
+        c.fillRect(cx - 4, balconyY + 2, colW + 8, 8);
+        c.strokeRect(cx - 4, balconyY + 2, colW + 8, 8);
+        c.fillRect(cx - 3, H - 22, colW + 6, 8);
+        c.strokeRect(cx - 3, H - 22, colW + 6, 8);
+      }
+
+      // Steps at base
+      c.fillStyle = p.trimLight;
+      c.fillRect(x - 4, H - 14, w + 8, 8);
+      c.strokeRect(x - 4, H - 14, w + 8, 8);
+      c.fillStyle = p.limeSide;
+      c.fillRect(x - 7, H - 7, w + 14, 7);
+      c.strokeRect(x - 7, H - 7, w + 14, 7);
+
+      if (sp.sign) drawWallSign(c, x + w * 0.16, balconyY - 58, w * 0.68, sp.sign, p.isDark);
+    } else if (sp.recipe === 'sandstone') {
+      // Sandstone bank tower with gold-framed black doorway & bold stone belt courses
+      c.fillStyle = p.sandFront;
+      c.fillRect(x, topY, w, bodyH);
+      c.lineWidth = 2.8;
+      c.strokeStyle = INK;
+      c.strokeRect(x, topY, w, bodyH);
+      drawSideFace(c, p, rand, x + w, topY, side, H, p.sandSide, 16);
+
+      // Belt courses
+      const belts = [H * 0.3, H * 0.62, H - 104];
+      for (const by of belts) {
+        if (by < 10) continue;
+        c.fillStyle = p.trimLight;
+        c.fillRect(x - 4, by, w + 8, 9);
+        c.lineWidth = 2.4;
+        c.strokeStyle = INK;
+        c.strokeRect(x - 4, by, w + 8, 9);
+      }
+
+      // Tall arched/rectangular windows
+      drawInkWindowGrid(c, p, rand, x, 16, w, H - 130, 3, 46, 22, true);
+
+      // Ground floor stone trim + grand gold-framed black doorway in center
+      c.fillStyle = p.sandSide;
+      c.fillRect(x, H - 95, w, 97);
+      c.strokeRect(x, H - 95, w, 97);
+      drawGoldDoorway(c, p, x + w / 2, H, Math.min(58, w * 0.34), 80);
+
+      // Flanking bronze sconces / small windows
+      for (const sideDir of [-1, 1]) {
+        const wx = x + w / 2 + sideDir * (w * 0.33) - 12;
+        c.fillStyle = p.isDark ? p.winLit : p.winOff;
+        c.fillRect(wx, H - 66, 24, 42);
+        c.lineWidth = 2.2;
+        c.strokeStyle = INK;
+        c.strokeRect(wx, H - 66, 24, 42);
+      }
+      if (sp.sign) drawWallSign(c, x + 16, H - 134, w - 32, sp.sign, p.isDark);
+    } else {
+      // Cool grey-blue stone commercial building with pilasters, awnings & ticker band
+      c.fillStyle = p.slateFront;
+      c.fillRect(x, topY, w, bodyH);
+      c.lineWidth = 2.8;
+      c.strokeStyle = INK;
+      c.strokeRect(x, topY, w, bodyH);
+      drawSideFace(c, p, rand, x + w, topY, side, H, p.slateSide, 16);
+
+      // Vertical pilasters
+      c.fillStyle = p.slateSide;
+      for (const px of [x + 6, x + w / 2 - 5, x + w - 16]) {
+        c.fillRect(px, topY, 10, H - 98 - topY);
+        c.lineWidth = 2;
+        c.strokeRect(px, topY, 10, H - 98 - topY);
+      }
+
+      // Windows
+      drawInkWindowGrid(c, p, rand, x + 6, 16, w - 12, H - 126, 4, 44, 20, false);
 
       // LED Ticker strip above storefronts
       c.fillStyle = INK;
-      c.fillRect(x, baseBandY - 24, w, 24);
+      c.fillRect(x, H - 114, w, 24);
       c.strokeStyle = BRONZE;
       c.lineWidth = 2;
-      c.strokeRect(x + 1, baseBandY - 23, w - 2, 22);
+      c.strokeRect(x + 1, H - 113, w - 2, 22);
       c.fillStyle = TICKER;
-      c.font = '11px "IBM Plex Mono", ui-monospace, monospace';
+      c.font = '12px "IBM Plex Mono", ui-monospace, monospace';
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      c.fillText('BULL +42.0% · HODL · UP ONLY', x + w / 2, baseBandY - 12);
+      c.fillText('BULL +42.0%  ·  HODL THE LINE  ·  UP ONLY', x + w / 2, H - 102);
 
-      // Ground floor twin shopfronts + central gold door
-      c.fillStyle = p.limeSide;
-      c.fillRect(x, baseBandY, w, baseBandH + 2);
+      // Ground floor twin shopfronts with striped awnings + central gold door
+      c.fillStyle = p.slateSide;
+      c.fillRect(x, H - 90, w, 92);
+      c.lineWidth = 2.6;
       c.strokeStyle = INK;
-      c.lineWidth = 2.4;
-      c.strokeRect(x, baseBandY, w, baseBandH + 2);
+      c.strokeRect(x, H - 90, w, 92);
 
-      const bayW = w * 0.29;
+      const bayW = w * 0.31;
       for (const bx of [x + 10, x + w - 10 - bayW]) {
         c.fillStyle = p.isDark ? p.winLit : p.winOff;
-        c.fillRect(bx, H - 56, bayW, 46);
-        c.strokeRect(bx, H - 56, bayW, 46);
-        drawStripedAwning(c, bx - 3, H - 72, bayW + 6, 16, p.awningB, p.awningStripe);
+        c.fillRect(bx, H - 66, bayW, 54);
+        c.fillStyle = 'rgba(255,255,255,0.2)';
+        c.beginPath();
+        c.moveTo(bx, H - 66);
+        c.lineTo(bx + bayW * 0.45, H - 66);
+        c.lineTo(bx, H - 22);
+        c.closePath();
+        c.fill();
+        c.lineWidth = 2.4;
+        c.strokeStyle = INK;
+        c.strokeRect(bx, H - 66, bayW, 54);
+        drawStripedAwning(c, bx - 3, H - 82, bayW + 6, 17, p.awningB, p.awningStripe);
       }
-      drawGoldDoorway(c, p, x + w / 2, H, Math.min(48, w * 0.24), Math.min(68, baseBandH - 14));
+      drawGoldDoorway(c, p, x + w / 2, H, Math.min(46, w * 0.22), 72);
     }
   }
 }
 
-/**
- * Far sidewalk + smaller-scale far props standing behind the bull (0.82x parallax).
- */
 function paintStreetFarSidewalk(
   c: CanvasRenderingContext2D,
   W: number,
@@ -1991,7 +2040,7 @@ export class WorldRenderer {
     });
 
     // Scale architecture proportionally so buildings fill 0..farSidewalkTop cleanly on phones & desktops
-    const ps = Math.min(1.08, Math.max(0.55, Math.min(bands.farSidewalkTop / 460, 0.5 + w / 1200)));
+    const ps = Math.min(1.15, Math.max(0.5, Math.min(yGround / 620, 0.42 + w / 1280)));
     const isDust = this.env === 'dust';
 
     if (isDust) {
