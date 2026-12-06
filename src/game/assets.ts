@@ -14,6 +14,12 @@ export const ONDEMAND_CLIP_KEYS: readonly ClipKey[] = [
   'caught-hold',
 ];
 
+/**
+ * V3 Section D: Real stumble clip returns on every surface by default.
+ * Flip to true to re-enable the run-clip hit reaction on non-dust surfaces.
+ */
+export const USE_RUN_HIT_REACTION = false;
+
 const ASSETS_BASE = '/assets/game3d';
 
 interface ResidentEntry {

@@ -22,6 +22,7 @@ export interface DebugPanelProps {
   drawScale: number;
   anchorX: number;
   gap: number;
+  pace: number;
   speedMultiplier: number;
   clawCooldown: number;
   stumbleMissing: boolean;
@@ -58,6 +59,7 @@ export function DebugPanel({
   drawScale,
   anchorX,
   gap,
+  pace,
   speedMultiplier,
   clawCooldown,
   stumbleMissing,
@@ -142,6 +144,10 @@ export function DebugPanel({
               <span>Lift {Math.round(liftPx)}px</span>
             </>
           )}
+          <span className="text-slate-500">·</span>
+          <span>
+            Pace <strong className="text-emerald-300">{pace.toFixed(2)}x</strong>
+          </span>
           <span className="text-slate-500">·</span>
           <span>Spd {speedMultiplier.toFixed(2)}x</span>
           {clawCooldown > 0.05 && (
@@ -300,9 +306,9 @@ export function DebugPanel({
                 </div>
                 <input
                   type="range"
-                  min={0.2}
-                  max={0.65}
-                  step={0.01}
+                  min={0.1}
+                  max={0.45}
+                  step={0.005}
                   value={config.bullHFrac}
                   onChange={(e) =>
                     onConfigChange({ bullHFrac: parseFloat(e.target.value) })

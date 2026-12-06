@@ -1,3 +1,4 @@
+import { USE_RUN_HIT_REACTION } from './assets';
 import {
   createObstaclePool,
   createDirector,
@@ -55,13 +56,58 @@ export const MAX_ACCUM_DT = 0.1;
 export const MAX_SUBSTEPS = 5;
 
 export const DEFAULT_SIM_CONFIG: SimConfig = {
-  bullHFrac: 0.31,
-  yGroundFrac: 0.79,
+  bullHFrac: 0.135,
+  yGroundFrac: 0.645,
   jumpRate: 1.4,
   bearScale: 1.0,
-  baseScrollSpeedPx: 1216,
+  baseScrollSpeedPx: 1280,
   hitGapCost: 0.3,
 };
+
+/**
+ * Long, smooth V3 speed curve `pace(t)` (continuous, no jumps):
+ *   0   - 1.5 s : 0.20 -> 0.40  (walk-to-trot ease-in)
+ *   1.5 - 25 s  : 0.40 -> 0.55  (SLOW — single obstacles, generous gaps)
+ *   25  - 70 s  : 0.55 -> 0.80  (MEDIUM — combos unlock)
+ *   70  - 130 s : 0.80 -> 1.00  (FAST)
+ *   130 - 240 s : 1.00 -> 1.30  (ENDGAME, clamped at 1.30)
+ */
+const PACE_KNOTS_T = [1.5, 25, 70, 130, 240] as const;
+const PACE_KNOTS_V = [0.4, 0.55, 0.8, 1.0, 1.3] as const;
+// Monotone C1 tangents (dv/dt) at each knot so transitions across milestones have zero kinks
+const PACE_KNOTS_M = [0.0064, 0.006, 0.0044, 0.003, 0.0] as const;
+
+export function computePace(runTimeSec: number): number {
+  const t = runTimeSec < 0 ? 0 : runTimeSec;
+  if (t <= 1.5) {
+    const u = t / 1.5;
+    const s = u * u * (3 - 2 * u);
+    return 0.2 + 0.2 * s;
+  }
+  if (t >= 240) return 1.3;
+
+  // Locate segment i where PACE_KNOTS_T[i] <= t <= PACE_KNOTS_T[i+1]
+  let i = 0;
+  while (i < PACE_KNOTS_T.length - 2 && t > PACE_KNOTS_T[i + 1]) i++;
+  const t0 = PACE_KNOTS_T[i];
+  const t1 = PACE_KNOTS_T[i + 1];
+  const h = t1 - t0;
+  const u = (t - t0) / h;
+  const u2 = u * u;
+  const u3 = u2 * u;
+
+  const h00 = 2 * u3 - 3 * u2 + 1;
+  const h10 = u3 - 2 * u2 + u;
+  const h01 = -2 * u3 + 3 * u2;
+  const h11 = u3 - u2;
+
+  const v =
+    h00 * PACE_KNOTS_V[i] +
+    h10 * h * PACE_KNOTS_M[i] +
+    h01 * PACE_KNOTS_V[i + 1] +
+    h11 * h * PACE_KNOTS_M[i + 1];
+  return v < 0.2 ? 0.2 : v > 1.3 ? 1.3 : v;
+}
 
 // Timing constants
 const DUCK_SQUASH_SEC = 0.07;
@@ -115,10 +161,10 @@ const RESTART_SLIDE_IN_SEC = 0.5;
 const CAMERA_BOB_AMP_PX = 2;
 const HOOF_STRIKE_THRESHOLD_WORLD = 3;
 
-// Bull framing bounds
-const BULL_MAX_W_FRAC = 0.5;
-const PORTRAIT_ANCHOR_X_FRAC = 0.4;
-const LANDSCAPE_ANCHOR_X_FRAC = 0.29;
+// Bull framing bounds (V3 distant 3D street camera)
+const BULL_MAX_W_FRAC = 0.44;
+const PORTRAIT_ANCHOR_X_FRAC = 0.29;
+const LANDSCAPE_ANCHOR_X_FRAC = 0.25;
 
 // Hitbox & test-box proportions
 const HITBOX_WIDTH_FRAC = 0.55;
@@ -278,6 +324,7 @@ export interface SimulationState {
   pickupSpawner: PickupSpawner;
 
   pace: number;
+  speedBurstTimer: number;
   surface: 'tar' | 'wet' | 'mud' | 'dust';
   obstacleRect: ObsRect;
   dustPool: DustParticle[];
@@ -324,7 +371,13 @@ function computeWorldScale(
   viewportH: number,
   bullHFrac: number,
 ): number {
-  const scaleByHeight = (bullHFrac * viewportH) / clipWorldH(clips.run);
+  // Portrait uses exact bullHFrac (~11-13% of height); wide landscape gently lifts to stay crisp
+  let effectiveHFrac = bullHFrac;
+  if (viewportW >= viewportH && viewportH > 0) {
+    const aspect = viewportW / viewportH;
+    effectiveHFrac = Math.min(0.22, Math.max(bullHFrac, bullHFrac * (1 + Math.max(0, aspect - 1) * 0.45)));
+  }
+  const scaleByHeight = (effectiveHFrac * viewportH) / clipWorldH(clips.run);
   const scaleByWidth = (BULL_MAX_W_FRAC * viewportW) / clipWorldW(clips.run);
   return Math.min(scaleByHeight, scaleByWidth);
 }
@@ -582,7 +635,8 @@ export function createSimulation(
     afterimages: createAfterimagePool(),
     pickupSpawner: null as unknown as PickupSpawner,
 
-    pace: 1,
+    pace: 0.42,
+    speedBurstTimer: 0,
     surface: 'tar',
     obstacleRect: { x: 0, y: 0, w: 0, h: 0 },
     dustPool,
@@ -946,8 +1000,11 @@ export function triggerStumble(
   sim.prevDuckSquashTimer = 0;
   sim.debugForcedDuck = false;
   sim.wasAboveStrike = true;
+  // Brief post-hit quiet period so the next obstacle never punishes mid-stumble
+  sim.director.postHitQuietTimer = Math.max(sim.director.postHitQuietTimer, 1.4);
 
-  if (stumbleClipReady) {
+  const useRunFallback = USE_RUN_HIT_REACTION && sim.surface !== 'dust';
+  if (!useRunFallback && stumbleClipReady) {
     sim.activeClip = 'stumble';
     sim.clipTime = 0;
     sim.frameIndex = 0;
@@ -957,10 +1014,10 @@ export function triggerStumble(
     sim.stumbleClipStarted = false;
   }
 
-  sim.speedMultiplier = STUMBLE_SPEED_MULT;
+  sim.speedMultiplier = useRunFallback ? 0.45 : STUMBLE_SPEED_MULT;
   sim.stumbleHitStopTimer = STUMBLE_HIT_STOP_SEC;
-  sim.stumbleHoldTimer = STUMBLE_HOLD_SEC;
-  sim.stumbleRecoverTimer = STUMBLE_RECOVER_SEC;
+  sim.stumbleHoldTimer = useRunFallback ? 0.45 : STUMBLE_HOLD_SEC;
+  sim.stumbleRecoverTimer = useRunFallback ? 0.55 : STUMBLE_RECOVER_SEC;
   sim.stumbleSquashTimer = STUMBLE_SQUASH_SEC;
   sim.prevStumbleSquashTimer = STUMBLE_SQUASH_SEC;
   sim.whiteFlashTimer = STUMBLE_WHITE_FLASH_SEC;
@@ -1147,6 +1204,7 @@ export function restartRun(
   sim.prevCameraBobY = 0;
   sim.slideInTimer = RESTART_SLIDE_IN_SEC;
   sim.prevSlideInTimer = RESTART_SLIDE_IN_SEC;
+  sim.speedBurstTimer = 0;
 
   for (let i = 0; i < sim.dustPool.length; i++) sim.dustPool[i].active = false;
   enterRun(sim, 0);
@@ -1379,6 +1437,7 @@ export function stepSimulation(
   if (sim.swipeSpeedDipTimer > 0) sim.swipeSpeedDipTimer = Math.max(0, sim.swipeSpeedDipTimer - dt);
   if (sim.chargeTimer > 0) sim.chargeTimer = Math.max(0, sim.chargeTimer - dt);
   if (sim.magnetTimer > 0) sim.magnetTimer = Math.max(0, sim.magnetTimer - dt);
+  if (sim.speedBurstTimer > 0) sim.speedBurstTimer = Math.max(0, sim.speedBurstTimer - dt);
 
   // Combo decay window (1.2 s)
   if (sim.comboTimer > 0) {
@@ -1419,7 +1478,7 @@ export function stepSimulation(
 
   if (inPlayState) {
     const bearRunClip = sim.clips['bear-run'];
-    sim.bearRunClipTime += dt;
+    sim.bearRunClipTime += dt * Math.max(0.35, sim.speedMultiplier);
     sim.bearRunFrameIndex = Math.floor(sim.bearRunClipTime * bearRunClip.fps) % bearRunClip.frames;
     sim.sinceLastHitSec += dt;
 
@@ -1498,7 +1557,7 @@ export function stepSimulation(
       }
       const clip = sim.clips.jump;
       const effectiveFps = clip.fps * sim.config.jumpRate;
-      sim.clipTime += dt * Math.max(0.45, Math.min(1.08, sim.speedMultiplier));
+      sim.clipTime += dt * Math.max(0.42, Math.min(1.25, sim.speedMultiplier));
       const idx = Math.floor(sim.clipTime * effectiveFps);
       if (idx >= clip.frames) {
         if (input.duckHeld) {
@@ -1552,7 +1611,8 @@ export function stepSimulation(
         break;
       }
       sim.stumbleElapsed += dt;
-      if (!sim.stumbleClipStarted && clipReady.stumble) {
+      const useRunFallback = USE_RUN_HIT_REACTION && sim.surface !== 'dust';
+      if (!useRunFallback && !sim.stumbleClipStarted && clipReady.stumble) {
         sim.stumbleClipStarted = true;
         sim.activeClip = 'stumble';
         sim.clipTime = 0;
@@ -1573,10 +1633,11 @@ export function stepSimulation(
       } else {
         const runClip = sim.clips.run;
         sim.activeClip = 'run';
-        sim.clipTime += dt * sim.speedMultiplier;
+        sim.clipTime += dt * (useRunFallback ? 0.45 : sim.speedMultiplier);
         sim.frameIndex = Math.floor(sim.clipTime * runClip.fps) % runClip.frames;
         checkHoofStrike(sim, runClip, sim.runMaxBottomWorld);
-        if (sim.stumbleElapsed >= STUMBLE_DURATION_SEC) enterRun(sim, 0);
+        const dur = useRunFallback ? 0.45 : STUMBLE_DURATION_SEC;
+        if (sim.stumbleElapsed >= dur) enterRun(sim, 0);
       }
       break;
     }
@@ -1844,6 +1905,7 @@ export function stepSimulation(
         groundY: yGround,
         viewportW: sim.viewportW,
         scrollSpeed: sim.scrollSpeed,
+        pace: sim.pace,
         runBodyH: clipWorldH(sim.clips.run) * HITBOX_RUN_HEIGHT_FRAC * worldScale,
         pickups: sim.pickupSpawner,
       },

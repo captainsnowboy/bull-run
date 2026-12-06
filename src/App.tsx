@@ -33,6 +33,7 @@ import {
 import { PerfTracker } from './game/perf';
 import { RunnerRenderer } from './game/renderer';
 import {
+  computePace,
   createSimulation,
   DEFAULT_SIM_CONFIG,
   enterCaught,
@@ -137,6 +138,7 @@ export default function App() {
   const [dailyBest, setDailyBest] = useState<number>(() => loadDailyBest(selectedEnv));
   const hasFirstJumpedRef = useRef<boolean>(loadHasFirstJumped());
 
+  const snapshotCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const phaseRef = useRef<'ready' | 'playing'>('ready');
   const pausedRef = useRef(false);
   const gameRef = useRef({
@@ -146,6 +148,8 @@ export default function App() {
     prevState: 'RUN' as RunnerState,
     baseSpeed: 0,
     introUntil: 0,
+    paceMilestone: 0,
+    fasterCueUntil: 0,
   });
 
   const [ui, setUi] = useState<{
@@ -160,6 +164,7 @@ export default function App() {
     chargeRatio: number;
     hasShield: boolean;
     magnetSec: number;
+    fasterCueActive: boolean;
     introActive: boolean;
     showFirstJumpHint: boolean;
     result: RunResultSummary | null;
@@ -175,6 +180,7 @@ export default function App() {
     chargeRatio: 0,
     hasShield: false,
     magnetSec: 0,
+    fasterCueActive: false,
     introActive: false,
     showFirstJumpHint: false,
     result: null,
@@ -213,6 +219,7 @@ export default function App() {
     drawScale: number;
     anchorX: number;
     gap: number;
+    pace: number;
     speedMultiplier: number;
     clawCooldown: number;
     stumbleMissing: boolean;
@@ -225,7 +232,8 @@ export default function App() {
     drawScale: 1,
     anchorX: 0,
     gap: 1,
-    speedMultiplier: 1,
+    pace: 0.42,
+    speedMultiplier: 0.42,
     clawCooldown: 0,
     stumbleMissing: false,
     showGameOverPanel: false,
@@ -306,17 +314,21 @@ export default function App() {
     if (g.baseSpeed === 0) g.baseSpeed = DEFAULT_SIM_CONFIG.baseScrollSpeedPx;
     sim.config.baseScrollSpeedPx = g.baseSpeed;
     g.runTime = 0;
-    sim.pace = 0.42;
+    g.paceMilestone = 0;
+    g.fasterCueUntil = 0;
+    sim.pace = computePace(0);
 
     const skip = Number(new URLSearchParams(window.location.search).get('skip') || 0);
     if (skip > 0) {
       sim.director.time = skip;
       g.runTime = skip;
+      sim.pace = computePace(skip);
+      g.paceMilestone = skip >= 130 ? 3 : skip >= 70 ? 2 : skip >= 25 ? 1 : 0;
     }
 
     g.finalized = false;
     g.prevState = 'RUN';
-    g.introUntil = performance.now() + 1650;
+    g.introUntil = performance.now() + 1600;
     pausedRef.current = false;
     phaseRef.current = 'playing';
 
@@ -332,6 +344,7 @@ export default function App() {
       chargeRatio: 0,
       hasShield: false,
       magnetSec: 0,
+      fasterCueActive: false,
       introActive: true,
       showFirstJumpHint: !hasFirstJumpedRef.current,
       result: null,
@@ -389,7 +402,7 @@ export default function App() {
     if (sim) {
       restartRun(sim);
       sim.director.enabled = false;
-      sim.pace = 1;
+      sim.pace = 0.48;
       sim.locationSpeedMult = 1;
     }
     setUi((u) => ({
@@ -397,6 +410,7 @@ export default function App() {
       phase: 'ready',
       paused: false,
       result: null,
+      fasterCueActive: false,
       introActive: false,
       showFirstJumpHint: false,
     }));
@@ -439,7 +453,7 @@ export default function App() {
       containerRef.current ? containerRef.current.clientHeight : window.innerHeight,
     );
     const initDpr = Math.min(window.devicePixelRatio || 1, dprCapRef.current);
-    const estRunW = Math.min(0.5 * initW, 0.31 * initH * (293 / 275));
+    const estRunW = Math.min(0.44 * initW, DEFAULT_SIM_CONFIG.bullHFrac * initH * (293 / 275));
     const initialTierChoice = chooseDesiredTier(estRunW * initDpr, tierOverrideRef.current, null);
 
     assets
@@ -550,9 +564,11 @@ export default function App() {
           const st = sim.state;
           if ((g.prevState === 'CAUGHT' || g.prevState === 'CAUGHT_HOLD') && st === 'RUN') {
             g.runTime = 0;
+            g.paceMilestone = 0;
+            g.fasterCueUntil = 0;
             g.finalized = false;
             sim.config.baseScrollSpeedPx = g.baseSpeed;
-            setUi((u) => ({ ...u, result: null, score: 0 }));
+            setUi((u) => ({ ...u, result: null, score: 0, fasterCueActive: false }));
           }
           g.prevState = st;
 
@@ -561,14 +577,22 @@ export default function App() {
               st === 'RUN' || st === 'JUMP' || st === 'DUCK' || st === 'STUMBLE' || st === 'SWIPE';
             if (inPlay) {
               g.runTime += clampedDtSec;
-              sim.config.baseScrollSpeedPx = g.baseSpeed * (1 + Math.min(0.45, g.runTime / 160));
-              const u = Math.min(1, g.runTime / 9);
-              sim.pace = 0.42 + 0.58 * (u * u * (3 - 2 * u));
+              sim.config.baseScrollSpeedPx = g.baseSpeed;
+              sim.pace = computePace(g.runTime);
               sim.director.enabled = true;
+
+              // Subtle green FASTER cue + brief speed-line burst at 25 s, 70 s, 130 s (no interruption)
+              const nextMilestone =
+                g.runTime >= 130 ? 3 : g.runTime >= 70 ? 2 : g.runTime >= 25 ? 1 : 0;
+              if (nextMilestone > g.paceMilestone) {
+                g.paceMilestone = nextMilestone;
+                g.fasterCueUntil = now + 1850;
+                sim.speedBurstTimer = 1.25;
+              }
             }
           } else {
             sim.director.enabled = false;
-            sim.pace = 1;
+            sim.pace = 0.48;
           }
 
           const inp = inputStateRef.current;
@@ -627,6 +651,24 @@ export default function App() {
 
             if (sim.state === 'CAUGHT_HOLD' && !g.finalized && phaseRef.current === 'playing') {
               g.finalized = true;
+              // Capture a live snapshot of the game canvas for the Share Card
+              const srcCanvas = canvasRef.current;
+              if (srcCanvas && srcCanvas.width > 0 && srcCanvas.height > 0) {
+                let snap = snapshotCanvasRef.current;
+                if (!snap) {
+                  snap = document.createElement('canvas');
+                  snapshotCanvasRef.current = snap;
+                }
+                const targetW = Math.min(900, srcCanvas.width);
+                const targetH = Math.max(1, Math.round((srcCanvas.height / srcCanvas.width) * targetW));
+                snap.width = targetW;
+                snap.height = targetH;
+                const sctx = snap.getContext('2d');
+                if (sctx) {
+                  sctx.drawImage(srcCanvas, 0, 0, targetW, targetH);
+                }
+              }
+
               const isNewBest = totalScore > g.best;
               if (isNewBest) {
                 g.best = totalScore;
@@ -659,12 +701,14 @@ export default function App() {
                 ...u,
                 score: totalScore,
                 best: g.best,
+                fasterCueActive: false,
                 result: resultSummary,
               }));
             }
 
             setUi((u) => {
               const introActive = g.introUntil > now;
+              const fasterCueActive = g.fasterCueUntil > now && sim.state !== 'CAUGHT' && sim.state !== 'CAUGHT_HOLD';
               const showFirstJumpHint = !hasFirstJumpedRef.current && g.runTime > 0.3 && g.runTime < 12;
               const chargeActive = sim.chargeTimer > 0;
               const chargeRatio = chargeActive ? Math.min(1, sim.chargeTimer / 3.5) : 0;
@@ -679,6 +723,7 @@ export default function App() {
                 u.hasShield === sim.hasShield &&
                 Math.ceil(u.magnetSec) === Math.ceil(sim.magnetTimer) &&
                 u.paused === pausedRef.current &&
+                u.fasterCueActive === fasterCueActive &&
                 u.introActive === introActive &&
                 u.showFirstJumpHint === showFirstJumpHint
               ) {
@@ -696,6 +741,7 @@ export default function App() {
                 hasShield: sim.hasShield,
                 magnetSec: sim.magnetTimer,
                 paused: pausedRef.current,
+                fasterCueActive,
                 introActive,
                 showFirstJumpHint,
               };
@@ -708,6 +754,7 @@ export default function App() {
               drawScale,
               anchorX,
               gap: sim.gap,
+              pace: sim.pace,
               speedMultiplier: sim.speedMultiplier,
               clawCooldown: sim.clawCooldownTimer,
               stumbleMissing: assets.isMissing('stumble'),
@@ -973,8 +1020,13 @@ export default function App() {
       />
 
       {loading && (
-        <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-[#0E0D0C]/85 f-plex text-xs tracking-[0.2em] uppercase text-[var(--gold)]">
-          LOADING RODEO...
+        <div className="pointer-events-none fixed inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-[#0E0D0C]">
+          <div className="f-anton text-[50px] leading-none text-[var(--newsprint)] [text-shadow:4px_4px_0_var(--ink)]">
+            BULL <span className="text-[var(--bronze)]">RUN</span>
+          </div>
+          <div className="h-[5px] w-44 overflow-hidden rounded-full border border-[var(--bronze)]/50 bg-[#1B1916]">
+            <div className="animate-loader h-full w-20 rounded-full bg-[var(--bronze)]" />
+          </div>
         </div>
       )}
 
@@ -1000,6 +1052,7 @@ export default function App() {
           drawScale={hudState.drawScale}
           anchorX={hudState.anchorX}
           gap={hudState.gap}
+          pace={hudState.pace}
           speedMultiplier={hudState.speedMultiplier}
           clawCooldown={hudState.clawCooldown}
           stumbleMissing={hudState.stumbleMissing}
@@ -1047,6 +1100,7 @@ export default function App() {
           hasShield={ui.hasShield}
           magnetSec={ui.magnetSec}
           chargeActive={ui.chargeActive}
+          fasterCueActive={ui.fasterCueActive}
           env={selectedEnv}
           isDaily={dailyMode}
           introActive={ui.introActive}
@@ -1055,6 +1109,7 @@ export default function App() {
           showGameOver={hudState.showGameOverPanel}
           canTapRestart={hudState.canTapRestart}
           result={ui.result}
+          getSceneSnapshot={() => snapshotCanvasRef.current}
           onPauseToggle={togglePause}
           onToggleMute={handleToggleMute}
           onQuitToStart={handleQuitToStart}

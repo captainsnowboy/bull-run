@@ -1,7 +1,7 @@
 import type { AssetManager } from './assets';
 import type { ClipDef, ClipKey } from './types';
 import { WorldRenderer, type EnvName, type Surface } from './world';
-import { drawObstacle } from './obstacles';
+import { drawObstacle, isOverheadObstacle } from './obstacles';
 import { drawCandleTrail, drawDebris, drawPickup, drawPopups } from './pickups';
 import {
   clipPxScale,
@@ -133,7 +133,7 @@ export class RunnerRenderer {
       );
     }
 
-    // 4. Pooled obstacles
+    // 4. Pooled obstacles (3D ground hurdles & hanging overhead hazards)
     const obs = sim.obstacles;
     for (let i = 0; i < obs.length; i++) {
       const o = obs[i];
@@ -141,17 +141,13 @@ export class RunnerRenderer {
       const ix = snapDev(o.prevX + (o.x - o.prevX) * alpha, dprUsed);
       const sx = o.x;
       o.x = ix;
-      const flying = o.kind === 'pigeon' || o.kind === 'plane';
-      const hangs = o.kind === 'banner' || o.kind === 'wreckingBall';
-      if (!hangs) {
-        const lift = flying ? Math.min(1, (yGround - (o.y + o.h)) / (260 * worldScale)) : 0;
-        this.drawGroundShadow(
-          ctx,
-          ix + o.w / 2,
-          yGround,
-          o.w * (flying ? 0.7 : 1.1),
-          flying ? 0.55 + lift * 0.4 : 0,
-        );
+      const overhead = isOverheadObstacle(o.kind);
+      if (overhead) {
+        // Subtle projected shadow on the road lane directly beneath hanging hazards
+        this.drawGroundShadow(ctx, ix + o.w * 0.5, yGround, o.w * 0.65, 0.72);
+      } else {
+        // Crisp 3D contact shadow under ground hurdles
+        this.drawGroundShadow(ctx, ix + o.w * 0.5, yGround, o.w * 1.08, 0);
       }
       drawObstacle(ctx, o, worldScale, isDark);
       o.x = sx;
@@ -354,6 +350,9 @@ export class RunnerRenderer {
     drawDebris(ctx, sim.debrisPool, alpha, worldScale);
     drawPopups(ctx, sim.popupPool, alpha, worldScale);
 
+    // 8b. Near sidewalk stone slabs, dark controls apron & thin foreground props IN FRONT of bull (1.24x)
+    this.world.drawForeground(ctx, w, h, interpScroll, dprUsed);
+
     // 9. Debug overlays
     if (opts.showAnchorAndGround) {
       this.drawAnchorAndGround(ctx, sim, bullAnchorX, yGround, alpha);
@@ -363,6 +362,9 @@ export class RunnerRenderer {
     }
 
     ctx.restore();
+
+    // 9b. Screen-space amber chevron warning ~0.8 s before hanging overhead hazards enter from the right
+    this.drawOverheadWarnings(ctx, sim, alpha, w, nowSec);
 
     // 10. Screen-space weather (rain/lightning on storm/mud, drifting haze on dust)
     const nowMs = performance.now();
@@ -399,20 +401,80 @@ export class RunnerRenderer {
     yGround: number,
     dpr: number,
   ): void {
-    const speedFade = Math.min(1, sim.scrollSpeed / 220);
+    const speedFade = Math.min(1, sim.scrollSpeed / 200);
     if (speedFade <= 0.02) return;
+    const bursting = sim.speedBurstTimer > 0;
     const isBronze = sim.unlocks.bronzeStreak || sim.chargeTimer > 0;
-    ctx.fillStyle = isBronze ? '#F2B24A' : '#ffffff';
-    ctx.globalAlpha = (isBronze ? 0.42 : 0.24) * speedFade;
+    ctx.fillStyle = bursting ? '#2FD27A' : isBronze ? '#F2B24A' : '#ffffff';
+    const burstBoost = bursting ? 0.28 * Math.min(1, sim.speedBurstTimer / 0.6) : 0;
+    ctx.globalAlpha = Math.min(0.75, (isBronze ? 0.42 : 0.22) * speedFade + burstBoost);
     const streaks = sim.speedStreaks;
-    const thickness = sim.chargeTimer > 0 ? 3 : 2;
+    const thickness = sim.chargeTimer > 0 || bursting ? 3 : 2;
+    const lenMult = sim.chargeTimer > 0 ? 1.45 : bursting ? 1.65 : 1;
     for (let i = 0; i < streaks.length; i++) {
       const s = streaks[i];
       const x = snapDev(s.prevX + (s.x - s.prevX) * alpha, dpr);
       const y = snapDev(s.yFrac * yGround, dpr);
-      ctx.fillRect(x, y, s.length * (sim.chargeTimer > 0 ? 1.4 : 1), thickness);
+      ctx.fillRect(x, y, s.length * lenMult, thickness);
     }
     ctx.globalAlpha = 1;
+  }
+
+  /** Pulsing amber chevron warning at right edge ~0.85 s before hanging overhead hazards enter. */
+  private drawOverheadWarnings(
+    ctx: CanvasRenderingContext2D,
+    sim: SimulationState,
+    alpha: number,
+    w: number,
+    nowSec: number,
+  ): void {
+    if (sim.scrollSpeed < 30) return;
+    const obs = sim.obstacles;
+    for (let i = 0; i < obs.length; i++) {
+      const o = obs[i];
+      if (!o.active || !isOverheadObstacle(o.kind)) continue;
+      const ix = o.prevX + (o.x - o.prevX) * alpha;
+      // Show while approaching from off-screen right (~0.85 s lead time until leading edge enters view)
+      const distOffRight = ix - w;
+      if (distOffRight < -24) continue;
+      const eta = distOffRight / sim.scrollSpeed;
+      if (eta > 0.9) continue;
+
+      const cy = Math.max(76, Math.min(sim.viewportH * 0.54, o.y + o.h * 0.55));
+      const pulse = 0.62 + 0.38 * Math.sin(nowSec * 20);
+      const rx = w - 12;
+
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      // Dark ink pill with bronze/amber outline
+      ctx.fillStyle = 'rgba(14,13,12,0.88)';
+      ctx.strokeStyle = '#F2B24A';
+      ctx.lineWidth = 2.5;
+      ctx.fillRect(rx - 52, cy - 16, 46, 32);
+      ctx.strokeRect(rx - 52, cy - 16, 46, 32);
+
+      // Amber double chevron pointing left + tiny DUCK cue
+      ctx.strokeStyle = '#F2B24A';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(rx - 17, cy - 7);
+      ctx.lineTo(rx - 24, cy);
+      ctx.lineTo(rx - 17, cy + 7);
+      ctx.moveTo(rx - 26, cy - 7);
+      ctx.lineTo(rx - 33, cy);
+      ctx.lineTo(rx - 26, cy + 7);
+      ctx.stroke();
+
+      ctx.fillStyle = '#E8DFC9';
+      ctx.font = '600 9px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText('DUCK', rx - 29, cy + 19);
+      ctx.restore();
+      break; // one clear indicator at a time
+    }
   }
 
   private drawGroundShadow(
@@ -576,6 +638,8 @@ export class RunnerRenderer {
     for (let i = 0; i < pool.length; i++) {
       const p = pool[i];
       if (!p.active) continue;
+      // Strict surface guard: tan hoof/burst dust renders ONLY on 'dust' surface
+      if ((p.kind === 'hoof' || p.kind === 'burst') && sim.surface !== 'dust') continue;
       const t = p.age / p.maxAge;
       let fill = bronze ? (i % 2 ? '#C97B1A' : '#DF9B46') : i % 2 ? '#DFBE8E' : '#C89E6B';
       let baseOpacity = p.kind === 'hoof' ? 0.58 : 0.7;
