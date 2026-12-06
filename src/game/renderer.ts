@@ -234,14 +234,6 @@ export class RunnerRenderer {
     const auraR = Math.max(sim.hitbox.w, sim.hitbox.h) * 0.62;
     const aliveBull = sim.state !== 'CAUGHT' && sim.state !== 'CAUGHT_HOLD';
 
-    if (aliveBull && sim.unlocks.creamOutline) {
-      ctx.strokeStyle = 'rgba(232,223,201,0.45)';
-      ctx.lineWidth = Math.max(2, 3 * worldScale);
-      ctx.beginPath();
-      ctx.ellipse(auraCx, auraCy, auraR * 1.04, auraR * 0.88, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
     if (aliveBull && sim.magnetTimer > 0) {
       ctx.save();
       ctx.strokeStyle = '#2FD27A';
