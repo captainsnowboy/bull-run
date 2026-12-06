@@ -2,11 +2,15 @@ import type { AssetTier, PerfGateState, PerfSnapshot, RunnerState } from './type
 
 const ROLLING_CAP = 300;
 const GATE_CAP = 1800;
-const GATE_DURATION_SEC = 10.0;
-const GATE_MIN_AVG_FPS = 55;
-const GATE_MIN_LOW1_FPS = 45;
+const GATE_DURATION_SEC = 5.0;
+const GATE_SETTLE_SEC = 3.0; // ignore frames this long after load / tier / DPR change
+const GATE_HITCH_MS = 120; // loading hitches are not render cost
+const GATE_MIN_AVG_FPS = 50;
+const GATE_MIN_LOW1_FPS = 30;
 
-export type GateFallbackAction = 'none' | 'fallback_sd' | 'lower_dpr';
+export type GateFallbackAction = 'none' | 'fallback_tier' | 'lower_dpr';
+
+/** Call after any tier switch / DPR change / clip load so the gate re-settles. */
 
 /**
  * Zero-allocation performance tracker and 10-second RUN performance gate.
@@ -23,6 +27,9 @@ export class PerfTracker {
   private gateCount = 0;
   private gateElapsedSec = 0;
   private gateLocked = false;
+  private settleSec = 0;
+  private lastKnownElapsed = 0;
+  private step = 0;
 
   private lastFrameMs = 16.67;
   private dpr = 1;
@@ -56,6 +63,13 @@ export class PerfTracker {
     this.dpr = dpr;
   }
 
+  /** Restart the settle window (tier switch, DPR change, sheet decode). */
+  markChange(): void {
+    this.settleSec = 0;
+    this.gateCount = 0;
+    this.gateElapsedSec = 0;
+  }
+
   /**
    * Records a rendered frame delta (ms) and evaluates the 10-second RUN gate.
    */
@@ -78,7 +92,8 @@ export class PerfTracker {
       return 'none';
     }
 
-    if (state === 'RUN') {
+    this.settleSec += clampedMs / 1000;
+    if (state === 'RUN' && this.settleSec >= GATE_SETTLE_SEC && clampedMs < GATE_HITCH_MS) {
       if (this.gateCount < GATE_CAP) {
         this.gateFrames[this.gateCount] = clampedMs;
         this.gateCount++;
@@ -88,76 +103,43 @@ export class PerfTracker {
 
       if (this.gateElapsedSec >= GATE_DURATION_SEC) {
         const avgFps = this.computeAvgFps(this.gateFrames, this.gateCount);
-        const low1Fps = this.computeLow1Fps(
-          this.gateFrames,
-          this.gateScratch,
-          this.gateCount,
-        );
-        const passed = avgFps >= GATE_MIN_AVG_FPS && low1Fps >= GATE_MIN_LOW1_FPS;
-
+        const low1Fps = this.computeLow1Fps(this.gateFrames, this.gateScratch, this.gateCount);
+        // A steady ~30 Hz cadence is the display / Low Power Mode cap, not render cost.
+        const steady30 = avgFps > 26 && avgFps < 34 && low1Fps > avgFps * 0.85;
+        const passed = (avgFps >= GATE_MIN_AVG_FPS && low1Fps >= GATE_MIN_LOW1_FPS) || steady30;
         if (passed) {
           this.gateLocked = true;
-          const suffix = this.fellBackToSd
-            ? ' (fell back hd -> sd)'
-            : this.loweredDpr
-              ? ` (DPR lowered to ${this.dpr.toFixed(2)})`
-              : '';
           this.gateState = {
             status: 'pass',
             elapsedRunSec: GATE_DURATION_SEC,
             avgFps,
             low1Fps,
-            fallbackApplied: this.fellBackToSd
-              ? 'sd'
-              : this.loweredDpr
-                ? 'dpr 1.5'
-                : null,
-            message: `PASS (avg ${avgFps.toFixed(1)}, 1% low ${low1Fps.toFixed(1)})${suffix}`,
+            fallbackApplied: this.step > 0 ? `step ${this.step}` : null,
+            message: steady30
+              ? `PASS (display capped at ~30 Hz, not lowering quality)`
+              : `PASS (avg ${avgFps.toFixed(1)}, 1% low ${low1Fps.toFixed(1)})`,
           };
           return 'none';
         }
-
-        // First fallback: hd -> sd
-        if (currentTier === 'hd' && !this.fellBackToSd) {
-          this.fellBackToSd = true;
-          this.gateCount = 0;
-          this.gateElapsedSec = 0;
-          this.gateState = {
-            status: 'fail',
-            elapsedRunSec: 0,
-            avgFps,
-            low1Fps,
-            fallbackApplied: 'hd -> sd',
-            message: `FAIL on hd (${avgFps.toFixed(1)} avg) — fell back to sd, re-testing`,
-          };
-          return 'fallback_sd';
-        }
-
-        // Second fallback: lower DPR cap to 1.5
-        if (currentDprCap > 1.5 && !this.loweredDpr) {
-          this.loweredDpr = true;
-          this.gateCount = 0;
-          this.gateElapsedSec = 0;
-          this.gateState = {
-            status: 'fail',
-            elapsedRunSec: 0,
-            avgFps,
-            low1Fps,
-            fallbackApplied: 'dpr 1.5',
-            message: `FAIL (${avgFps.toFixed(1)} avg / ${low1Fps.toFixed(1)} 1% low) — lowered DPR cap to 1.5`,
-          };
+        // Degrade one notch at a time: DPR cap -> 2, then drop a tier, then DPR 1.5.
+        this.markChange();
+        this.step++;
+        if (currentDprCap > 2.01) {
+          this.gateState = { status: 'fail', elapsedRunSec: 0, avgFps, low1Fps, fallbackApplied: 'dpr 2', message: `FAIL (${avgFps.toFixed(1)} avg) — DPR cap to 2, re-testing` };
           return 'lower_dpr';
         }
-
+        if (currentTier !== 'sd') {
+          this.fellBackToSd = true;
+          this.gateState = { status: 'fail', elapsedRunSec: 0, avgFps, low1Fps, fallbackApplied: `${currentTier} -> lower`, message: `FAIL on ${currentTier} (${avgFps.toFixed(1)} avg) — dropping a tier, re-testing` };
+          return 'fallback_tier';
+        }
+        if (currentDprCap > 1.51) {
+          this.loweredDpr = true;
+          this.gateState = { status: 'fail', elapsedRunSec: 0, avgFps, low1Fps, fallbackApplied: 'dpr 1.5', message: `FAIL (${avgFps.toFixed(1)} avg) — DPR cap to 1.5` };
+          return 'lower_dpr';
+        }
         this.gateLocked = true;
-        this.gateState = {
-          status: 'fail',
-          elapsedRunSec: GATE_DURATION_SEC,
-          avgFps,
-          low1Fps,
-          fallbackApplied: this.loweredDpr ? 'dpr 1.5' : null,
-          message: `FAIL on ${currentTier} @ DPR ${this.dpr.toFixed(2)} (avg ${avgFps.toFixed(1)}, 1% low ${low1Fps.toFixed(1)})`,
-        };
+        this.gateState = { status: 'fail', elapsedRunSec: GATE_DURATION_SEC, avgFps, low1Fps, fallbackApplied: null, message: `FAIL at lowest settings (avg ${avgFps.toFixed(1)})` };
       }
     }
 

@@ -24,7 +24,7 @@ interface ResidentEntry {
 export function getTierQueryOverride(): AssetTier | null {
   const params = new URLSearchParams(window.location.search);
   const t = params.get('tier')?.toLowerCase();
-  if (t === 'hd' || t === 'sd') {
+  if (t === 'fhd' || t === 'hd' || t === 'sd') {
     return t;
   }
   return null;
@@ -37,29 +37,51 @@ export function getDeviceMemoryGB(): number {
     : 4;
 }
 
+/** Run-clip sheet width (px) per tier, used to pick the smallest tier that stays sharp. */
+const TIER_RUN_FW: Record<AssetTier, number> = { fhd: 656, hd: 437, sd: 291 };
+const TIER_ORDER: readonly AssetTier[] = ['fhd', 'hd', 'sd'];
+
+/** Next lighter tier for gate fallbacks (fhd -> hd -> sd). */
+export function lowerTier(t: AssetTier): AssetTier | null {
+  const i = TIER_ORDER.indexOf(t);
+  return i >= 0 && i < TIER_ORDER.length - 1 ? TIER_ORDER[i + 1] : null;
+}
+
 /**
- * Tier choice rule from Step 1C:
- * Use hd when wantPx > 360 AND (navigator.deviceMemory || 4) >= 3; otherwise sd.
+ * Tier rule: smallest tier whose run sheet is >= 0.9 x the device pixels the bull needs.
+ * fhd needs deviceMemory >= 6 (or unknown, e.g. iOS Safari); hd needs >= 3; else sd.
+ * `maxTier` caps the choice after a failed performance gate.
  */
 export function chooseDesiredTier(
   wantPx: number,
   override: AssetTier | null,
-  forceSdAfterGateFail: boolean,
+  maxTier: AssetTier | null,
 ): { tier: AssetTier; reason: string } {
-  if (forceSdAfterGateFail) {
-    return { tier: 'sd', reason: 'gate fallback' };
-  }
   if (override) {
     return { tier: override, reason: `query ?tier=${override}` };
   }
-  const memGB = getDeviceMemoryGB();
-  if (wantPx > 360 && memGB >= 3) {
-    return { tier: 'hd', reason: `auto (${Math.round(wantPx)}px)` };
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  const memKnown = typeof nav.deviceMemory === 'number' && nav.deviceMemory > 0;
+  const memGB = memKnown ? (nav.deviceMemory as number) : 4;
+  const memCap: AssetTier = !memKnown || memGB >= 6 ? 'fhd' : memGB >= 3 ? 'hd' : 'sd';
+
+  let pick: AssetTier = 'fhd';
+  for (let i = TIER_ORDER.length - 1; i >= 0; i--) {
+    if (TIER_RUN_FW[TIER_ORDER[i]] >= 0.9 * wantPx) {
+      pick = TIER_ORDER[i];
+      break;
+    }
   }
-  return {
-    tier: 'sd',
-    reason: wantPx <= 360 ? `auto (${Math.round(wantPx)}px<=360)` : `auto (${memGB}GB RAM)`,
-  };
+  let reason = `auto (${Math.round(wantPx)}px)`;
+  const capIdx = Math.max(
+    TIER_ORDER.indexOf(memCap),
+    maxTier ? TIER_ORDER.indexOf(maxTier) : 0,
+  );
+  if (TIER_ORDER.indexOf(pick) < capIdx) {
+    pick = TIER_ORDER[capIdx];
+    reason = maxTier && capIdx === TIER_ORDER.indexOf(maxTier) ? 'gate fallback' : `auto (${memGB}GB RAM)`;
+  }
+  return { tier: pick, reason };
 }
 
 function isHtmlFallbackResponse(res: Response): boolean {
@@ -112,7 +134,9 @@ export class AssetManager {
   public clips!: ClipsManifest;
   public tier: AssetTier = 'sd';
   public tierReason = 'sd';
-  public hdAvailable: boolean | null = null;
+  private unavailable = new Set<AssetTier>();
+  /** Called when an on-demand sheet finishes decoding (lets the perf gate re-settle). */
+  public onDecoded: (() => void) | null = null;
 
   private resident = new Map<ClipKey, ResidentEntry>();
   private inFlight = new Map<ClipKey, Promise<void>>();
@@ -134,58 +158,60 @@ export class AssetManager {
     if (desiredTier === this.tier) {
       return false;
     }
-    if (desiredTier === 'hd' && this.hdAvailable === false) {
+    if (this.unavailable.has(desiredTier)) {
       return false;
     }
     await this.loadTier(desiredTier, reason);
     return true;
   }
 
+  /** Loads the wanted tier; if its files are missing, steps down fhd -> hd -> sd. */
   private async loadTier(desiredTier: AssetTier, reason: string): Promise<void> {
     const gen = ++this.generation;
-    let activeTier: AssetTier = desiredTier;
-    let activeReason = reason;
-    let manifest: ClipsManifest | null = null;
+    let tier: AssetTier | null = desiredTier;
+    let why = reason;
 
-    if (desiredTier === 'hd' && this.hdAvailable !== false) {
-      const hdManifest = await fetchManifest('hd');
-      if (hdManifest) {
-        // Verify hd folder actually has run sheet before committing to hd tier
-        const hdRunCheck = await fetchImageBitmap(hdManifest.run.file);
-        if (hdRunCheck) {
-          this.hdAvailable = true;
-          manifest = hdManifest;
-          // Reuse this already-decoded run bitmap below
-          const nextEntries = await this.decodeCoreClips(hdManifest, hdRunCheck);
-          if (this.disposed || gen !== this.generation) {
-            nextEntries.forEach((e) => e.bitmap.close());
+    while (tier) {
+      if (!this.unavailable.has(tier)) {
+        const manifest = await fetchManifest(tier);
+        const runCheck = manifest ? await fetchImageBitmap(manifest.run.file) : null;
+        if (manifest && runCheck) {
+          let entries: Map<ClipKey, ResidentEntry> | null = null;
+          try {
+            entries = await this.decodeCoreClips(manifest, runCheck);
+          } catch {
+            entries = null;
+          }
+          if (entries) {
+            if (this.disposed || gen !== this.generation) {
+              entries.forEach((e) => e.bitmap.close());
+              return;
+            }
+            this.commitTier(tier, why, manifest, entries);
             return;
           }
-          this.commitTier('hd', activeReason, manifest, nextEntries);
-          return;
+        } else {
+          runCheck?.bitmap.close();
         }
+        this.unavailable.add(tier);
       }
-      this.hdAvailable = false;
-      activeTier = 'sd';
-      activeReason = 'sd (hd missing)';
+      const next = lowerTier(tier);
+      if (next) why = `${next} (${tier} missing)`;
+      tier = next;
     }
 
-    manifest = await fetchManifest('sd');
-    if (!manifest) {
-      // Fallback to clips.json (which is a copy of sd in this kit)
-      const res = await fetch(`${ASSETS_BASE}/clips.json`);
-      if (!res.ok || isHtmlFallbackResponse(res)) {
-        throw new Error('Failed to load clips.sd.json / clips.json');
-      }
-      manifest = (await res.json()) as ClipsManifest;
+    // Last resort: legacy clips.json
+    const res = await fetch(`${ASSETS_BASE}/clips.json`);
+    if (!res.ok || isHtmlFallbackResponse(res)) {
+      throw new Error('Failed to load any clip manifest');
     }
-
-    const nextEntries = await this.decodeCoreClips(manifest, null);
+    const manifest = (await res.json()) as ClipsManifest;
+    const entries = await this.decodeCoreClips(manifest, null);
     if (this.disposed || gen !== this.generation) {
-      nextEntries.forEach((e) => e.bitmap.close());
+      entries.forEach((e) => e.bitmap.close());
       return;
     }
-    this.commitTier(activeTier, activeReason, manifest, nextEntries);
+    this.commitTier('sd', 'legacy clips.json', manifest, entries);
   }
 
   private async decodeCoreClips(
@@ -274,6 +300,7 @@ export class AssetManager {
           return;
         }
         this.resident.set(key, entry);
+        this.onDecoded?.();
       })
       .catch(() => {
         this.inFlight.delete(key);

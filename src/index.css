@@ -1,4 +1,67 @@
 @import "tailwindcss";
+@import "@fontsource/anton/400.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/600.css";
+
+:root {
+  --ink: #0E0D0C;
+  --bronze: #C97B1A;
+  --gold: #F2B24A;
+  --newsprint: #E8DFC9;
+  --stamp: #C23B22;
+  --ticker: #2FD27A;
+}
+
+.f-anton { font-family: 'Anton', Impact, 'Arial Narrow Bold', sans-serif; letter-spacing: 0.02em; }
+.f-plex { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
+
+.btn-bronze {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
+  min-height: 44px; padding: 0 1.1rem; border-radius: 9999px;
+  background: var(--ink); color: var(--newsprint);
+  border: 3px solid var(--bronze);
+  box-shadow: 4px 4px 0 rgba(201, 123, 26, 0.5);
+  font-family: 'IBM Plex Mono', ui-monospace, monospace; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.14em; font-size: 0.8rem;
+  transition: transform 80ms, box-shadow 80ms, background 120ms, color 120ms;
+}
+.btn-bronze:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 rgba(201, 123, 26, 0.5); background: var(--bronze); color: var(--ink); }
+.btn-primary { background: var(--bronze); color: var(--ink); font-family: 'Anton', Impact, sans-serif; letter-spacing: 0.1em; font-size: 1.25rem; font-weight: 400; }
+.btn-primary:active { background: var(--gold); }
+
+.plate {
+  background: rgba(14, 13, 12, 0.88); color: var(--newsprint);
+  border: 3px solid var(--bronze); border-radius: 12px;
+  box-shadow: 5px 5px 0 rgba(201, 123, 26, 0.45);
+}
+.chip {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace; font-weight: 600; font-size: 11px;
+  text-transform: uppercase; letter-spacing: 0.12em; color: var(--newsprint);
+  background: rgba(14, 13, 12, 0.82); border: 2px solid var(--bronze); border-radius: 9999px; padding: 6px 12px;
+}
+.stamp {
+  display: inline-block; color: var(--stamp); border: 4px double var(--stamp); border-radius: 10px;
+  padding: 6px 18px; font-family: 'Anton', Impact, sans-serif; letter-spacing: 0.08em; text-transform: uppercase;
+  background: rgba(14, 13, 12, 0.35); transform: rotate(-10deg);
+}
+@keyframes stampSlam {
+  0% { transform: scale(3) rotate(-18deg); opacity: 0; }
+  60% { transform: scale(0.92) rotate(-9deg); opacity: 1; }
+  80% { transform: scale(1.04) rotate(-11deg); }
+  100% { transform: scale(1) rotate(-10deg); opacity: 1; }
+}
+.animate-stamp { animation: stampSlam 0.28s cubic-bezier(0.2, 0.85, 0.32, 1.2) forwards; }
+@keyframes tickerPulse { 0%,100% { opacity: 1; } 50% { opacity: 0.85; } }
+.pulse-slow { animation: tickerPulse 1.3s ease-in-out infinite; will-change: opacity; }
+.grain {
+  pointer-events: none; position: fixed; inset: 0; z-index: 5; opacity: 0.045;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64'><rect width='64' height='64' fill='none'/><rect x='3' y='7' width='1' height='1' fill='%23E8DFC9'/><rect x='19' y='4' width='1' height='1' fill='%230E0D0C'/><rect x='31' y='15' width='1' height='1' fill='%23E8DFC9'/><rect x='47' y='9' width='1' height='1' fill='%230E0D0C'/><rect x='59' y='21' width='1' height='1' fill='%23E8DFC9'/><rect x='11' y='29' width='1' height='1' fill='%230E0D0C'/><rect x='27' y='37' width='1' height='1' fill='%23E8DFC9'/><rect x='43' y='33' width='1' height='1' fill='%230E0D0C'/><rect x='55' y='49' width='1' height='1' fill='%23E8DFC9'/><rect x='7' y='53' width='1' height='1' fill='%230E0D0C'/><rect x='23' y='59' width='1' height='1' fill='%23E8DFC9'/><rect x='39' y='51' width='1' height='1' fill='%230E0D0C'/></svg>");
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-stamp { animation: none; transform: rotate(-10deg); opacity: 1; }
+  .pulse-slow { animation: none; }
+}
+
 
 html,
 body,

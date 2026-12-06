@@ -1,5 +1,8 @@
 import type { AssetManager } from './assets';
 import type { ClipDef, ClipKey } from './types';
+import { WorldRenderer, type EnvName, type Surface } from './world';
+import { drawObstacle } from './obstacles';
+import { drawCandleTrail, drawDebris, drawPickup, drawPopups } from './pickups';
 import {
   clipPxScale,
   clipWorldW,
@@ -23,78 +26,27 @@ export interface RenderOptions {
   showHitbox: boolean;
 }
 
-interface BuildingBlock {
-  offsetX: number;
-  width: number;
-  heightFrac: number;
-}
-
-interface ParallaxLayerCache {
-  canvas: HTMLCanvasElement;
-  ctx: CanvasRenderingContext2D | null;
-  spanCss: number;
-  heightCss: number;
-  dpr: number;
-}
-
-function buildBlockStrip(
-  count: number,
-  minW: number,
-  maxW: number,
-  minH: number,
-  maxH: number,
-  gap: number,
-  seed: number,
-): { blocks: BuildingBlock[]; totalSpan: number } {
-  let s = seed | 0;
-  const rand = () => {
-    s ^= s << 13;
-    s ^= s >>> 17;
-    s ^= s << 5;
-    return (s >>> 0) / 4294967296;
-  };
-
-  const blocks: BuildingBlock[] = [];
-  let cursor = 0;
-  for (let i = 0; i < count; i++) {
-    const width = Math.round(minW + rand() * (maxW - minW));
-    const heightFrac = minH + rand() * (maxH - minH);
-    blocks.push({ offsetX: cursor, width, heightFrac });
-    cursor += width + gap + Math.round(rand() * gap);
-  }
-  return { blocks, totalSpan: cursor };
-}
-
 function snapDev(cssVal: number, dpr: number): number {
   return Math.round(cssVal * dpr) / dpr;
 }
 
 /**
- * Step 1C Crisp Canvas 2D renderer.
- * - Pre-renders parallax world layers at device resolution (dprUsed) on load/resize.
- * - Uses pxScale draw sizing so hd and sd render at identical world size.
- * - Snaps every sprite destination x and y to whole device pixels.
- * - Zero per-frame heap allocations.
+ * Crisp Canvas 2D renderer.
+ * - Pre-renders parallax world layers at device resolution on load/resize/env change.
+ * - Uses pxScale draw sizing so fhd, hd, and sd render at identical world size.
+ * - Snaps sprite destination x and y to whole device pixels.
+ * - Zero per-frame heap allocations, zero per-frame gradients or shadowBlur.
  */
 export class RunnerRenderer {
   private assets: AssetManager;
-  private farStrip = buildBlockStrip(14, 56, 130, 0.22, 0.5, 16, 0x51a7b3);
-  private midStrip = buildBlockStrip(12, 64, 150, 0.14, 0.34, 22, 0x9b2c4e);
-
-  // Offscreen device-resolution cached parallax strips
-  private farCache: ParallaxLayerCache;
-  private midCache: ParallaxLayerCache;
-
-  // Cached sky & vignette gradients (rebuilt only on resize)
-  private cachedSkyGrad: CanvasGradient | null = null;
-  private cachedSkyH = -1;
-  private cachedGroundY = -1;
+  readonly world = new WorldRenderer();
+  private lastWeatherMs = 0;
 
   private cachedVignetteGrad: CanvasGradient | null = null;
   private cachedVigW = -1;
   private cachedVigH = -1;
 
-  // Reusable offscreen buffer for crisp white silhouette flash (large enough for hd cells)
+  // Reusable offscreen buffer for crisp white silhouette flash
   private flashCanvas: HTMLCanvasElement;
   private flashCtx: CanvasRenderingContext2D | null;
 
@@ -104,66 +56,18 @@ export class RunnerRenderer {
 
   constructor(assets: AssetManager) {
     this.assets = assets;
-
     this.flashCanvas = document.createElement('canvas');
     this.flashCanvas.width = 768;
     this.flashCanvas.height = 512;
     this.flashCtx = this.flashCanvas.getContext('2d');
-
-    const farCanvas = document.createElement('canvas');
-    const midCanvas = document.createElement('canvas');
-    this.farCache = {
-      canvas: farCanvas,
-      ctx: farCanvas.getContext('2d'),
-      spanCss: this.farStrip.totalSpan,
-      heightCss: 0,
-      dpr: 0,
-    };
-    this.midCache = {
-      canvas: midCanvas,
-      ctx: midCanvas.getContext('2d'),
-      spanCss: this.midStrip.totalSpan,
-      heightCss: 0,
-      dpr: 0,
-    };
   }
 
-  private ensureParallaxCache(
-    cache: ParallaxLayerCache,
-    strip: { blocks: BuildingBlock[]; totalSpan: number },
-    yGround: number,
-    dpr: number,
-    fillColor: string,
-    strokeColor: string,
-  ): void {
-    const targetH = Math.max(1, Math.ceil(yGround));
-    if (cache.heightCss === targetH && cache.dpr === dpr) {
-      return;
-    }
+  setEnv(env: EnvName): void {
+    this.world.setEnv(env);
+  }
 
-    cache.heightCss = targetH;
-    cache.dpr = dpr;
-    cache.spanCss = strip.totalSpan;
-    cache.canvas.width = Math.max(1, Math.round(strip.totalSpan * dpr));
-    cache.canvas.height = Math.max(1, Math.round(targetH * dpr));
-
-    const lctx = cache.ctx;
-    if (!lctx) return;
-    lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    lctx.clearRect(0, 0, strip.totalSpan, targetH);
-
-    lctx.fillStyle = fillColor;
-    lctx.strokeStyle = strokeColor;
-    lctx.lineWidth = 1.25;
-
-    const blocks = strip.blocks;
-    for (let i = 0; i < blocks.length; i++) {
-      const b = blocks[i];
-      const bh = Math.round(targetH * b.heightFrac);
-      const y = targetH - bh;
-      lctx.fillRect(b.offsetX, y, b.width, bh + 1);
-      lctx.strokeRect(b.offsetX + 0.5, y + 0.5, b.width - 1, bh + 1);
-    }
+  getSurface(): Surface {
+    return this.world.getSurface();
   }
 
   render(
@@ -177,86 +81,43 @@ export class RunnerRenderer {
     const h = sim.viewportH;
     const yGround = snapDev(getGroundY(sim), dprUsed);
     const bullAnchorX = getBullAnchorX(sim, alpha);
+    sim.surface = this.world.getSurface();
+    const isDark = this.world.isDarkPalette();
     const worldScale = getDrawScale(sim);
     const bullWidthPx = clipWorldW(sim.clips.run) * worldScale;
+    const nowSec = performance.now() / 1000;
 
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingQuality = 'medium';
 
     const interpScroll =
       sim.prevScrollDistance + (sim.scrollDistance - sim.prevScrollDistance) * alpha;
+    const interpZoom = sim.prevCameraZoom + (sim.cameraZoom - sim.prevCameraZoom) * alpha;
 
     computeCameraOffset(sim, alpha, this.camOffsetOut);
     const camX = snapDev(this.camOffsetOut.x, dprUsed);
     const camY = snapDev(this.camOffsetOut.y, dprUsed);
 
     ctx.save();
+    // Smooth zoom during Charge centered around the bull's neighborhood
+    if (Math.abs(interpZoom - 1) > 0.001) {
+      const zcx = bullAnchorX;
+      const zcy = yGround - 80 * worldScale;
+      ctx.translate(zcx, zcy);
+      ctx.scale(interpZoom, interpZoom);
+      ctx.translate(-zcx, -zcy);
+    }
     if (camX !== 0 || camY !== 0) {
       ctx.translate(camX, camY);
     }
 
-    // 1. Sky gradient (cached at current viewport size)
-    if (
-      !this.cachedSkyGrad ||
-      this.cachedSkyH !== h ||
-      Math.abs(this.cachedGroundY - yGround) > 0.5
-    ) {
-      const grad = ctx.createLinearGradient(0, 0, 0, Math.max(1, yGround));
-      grad.addColorStop(0, '#6db3e8');
-      grad.addColorStop(0.65, '#b9dcf5');
-      grad.addColorStop(1, '#e8f3fa');
-      this.cachedSkyGrad = grad;
-      this.cachedSkyH = h;
-      this.cachedGroundY = yGround;
-    }
-    ctx.fillStyle = this.cachedSkyGrad;
-    ctx.fillRect(-16, -16, w + 32, yGround + 20);
+    // 1. Pre-rendered world (Wall Street or Dust Road)
+    this.world.draw(ctx, w, h, yGround, interpScroll, dprUsed, nowSec);
 
-    // 2. Sharp device-resolution pre-rendered parallax layers (far 0.2x, near 0.5x)
-    this.ensureParallaxCache(
-      this.farCache,
-      this.farStrip,
-      yGround,
-      dprUsed,
-      '#b3bec9',
-      '#9aa7b4',
-    );
-    this.ensureParallaxCache(
-      this.midCache,
-      this.midStrip,
-      yGround,
-      dprUsed,
-      '#8f9ba8',
-      '#727f8d',
-    );
-    this.drawCachedParallax(ctx, this.farCache, interpScroll * 0.2, w, yGround, dprUsed);
-    this.drawCachedParallax(ctx, this.midCache, interpScroll * 0.5, w, yGround, dprUsed);
-
-    // 3. Sharp vector road strip & dashed lane marks (1.0x)
-    const roadH = Math.max(0, h - yGround) + 20;
-    ctx.fillStyle = '#3c434d';
-    ctx.fillRect(-16, yGround, w + 32, roadH);
-
-    // Crisp curb top & ink edge at yGround
-    ctx.fillStyle = '#626c78';
-    ctx.fillRect(-16, yGround, w + 32, 5);
-    ctx.fillStyle = '#252a31';
-    ctx.fillRect(-16, yGround, w + 32, snapDev(1.5, dprUsed));
-
-    const dashLen = 54;
-    const dashGap = 44;
-    const dashPeriod = dashLen + dashGap;
-    const dashOffset = ((interpScroll % dashPeriod) + dashPeriod) % dashPeriod;
-    const laneY = snapDev(yGround + Math.min(roadH * 0.44, 52), dprUsed);
-    ctx.fillStyle = '#d9dee5';
-    for (let x = -dashOffset - dashPeriod; x < w + dashPeriod; x += dashPeriod) {
-      ctx.fillRect(snapDev(x, dprUsed), laneY, dashLen, 5);
-    }
-
-    // 4. Thin horizontal speed streaks (opacity 0.25)
+    // 2. Speed streaks (white, or bronze-gold with 15,000-pt unlock / Charge)
     this.drawSpeedStreaks(ctx, sim, alpha, yGround, dprUsed);
 
-    // 5. Test box (if active)
+    // 3. Test box (debug tool)
     if (sim.testBox.active) {
       const boxX = snapDev(
         sim.testBox.prevX + (sim.testBox.x - sim.testBox.prevX) * alpha,
@@ -272,7 +133,44 @@ export class RunnerRenderer {
       );
     }
 
-    // 6. Chasing bear (bear-run) — hidden automatically during any hasBear clip!
+    // 4. Pooled obstacles
+    const obs = sim.obstacles;
+    for (let i = 0; i < obs.length; i++) {
+      const o = obs[i];
+      if (!o.active) continue;
+      const ix = snapDev(o.prevX + (o.x - o.prevX) * alpha, dprUsed);
+      const sx = o.x;
+      o.x = ix;
+      const flying = o.kind === 'pigeon' || o.kind === 'plane';
+      const hangs = o.kind === 'banner' || o.kind === 'wreckingBall';
+      if (!hangs) {
+        const lift = flying ? Math.min(1, (yGround - (o.y + o.h)) / (260 * worldScale)) : 0;
+        this.drawGroundShadow(
+          ctx,
+          ix + o.w / 2,
+          yGround,
+          o.w * (flying ? 0.7 : 1.1),
+          flying ? 0.55 + lift * 0.4 : 0,
+        );
+      }
+      drawObstacle(ctx, o, worldScale, isDark);
+      o.x = sx;
+    }
+
+    // 4b. Pooled pickups (coins, Gold Bars, Shield, Magnet)
+    const pickups = sim.pickups;
+    for (let i = 0; i < pickups.length; i++) {
+      const p = pickups[i];
+      if (!p.active) continue;
+      const ix = snapDev(p.prevX + (p.x - p.prevX) * alpha, dprUsed);
+      const iy = snapDev(p.prevY + (p.y - p.prevY) * alpha, dprUsed);
+      drawPickup(ctx, p, ix, iy, worldScale, isDark);
+    }
+
+    // 4c. Green candle trail unlock particles (behind bull)
+    drawCandleTrail(ctx, sim.candlePool, alpha, worldScale);
+
+    // 5. Chasing bear (bear-run) — hidden during any hasBear clip
     if (!shouldHideSeparateBear(sim)) {
       const bearRunClip = sim.clips['bear-run'];
       const bearBitmap = this.assets.getBitmap('bear-run');
@@ -302,6 +200,21 @@ export class RunnerRenderer {
       }
     }
 
+    // 6. Charge trailing afterimages (3 ghostly bronze-tinted silhouettes behind bull)
+    if (sim.chargeTimer > 0) {
+      for (let i = 0; i < sim.afterimages.length; i++) {
+        const a = sim.afterimages[i];
+        if (!a.active) continue;
+        const bmp = this.assets.getBitmap(a.clip);
+        if (!bmp) continue;
+        const op = (1 - a.age / a.maxAge) * 0.34;
+        if (op <= 0.02) continue;
+        ctx.globalAlpha = op;
+        this.drawClipFrame(ctx, bmp, sim.clips[a.clip], a.frame, a.x, yGround, worldScale, dprUsed);
+      }
+      ctx.globalAlpha = 1;
+    }
+
     // 7. Active bull (or combined bull+bear) clip
     let drawKey: ClipKey = sim.activeClip;
     let drawBitmap = this.assets.getBitmap(drawKey);
@@ -313,12 +226,66 @@ export class RunnerRenderer {
     }
     const drawClip = sim.clips[drawKey];
 
-    // Ground shadow under the bull (shrinks & fades with liftAt)
     const liftWorld = liftAtWorld(drawClip, drawFrame);
     const liftNorm = Math.min(1, Math.max(0, liftWorld / sim.jumpMaxLiftWorld));
     const shadowW = drawClip.hasBear ? bullWidthPx * 0.95 : bullWidthPx * 0.7;
     const shadowCenterX = drawClip.hasBear ? bullAnchorX - bullWidthPx * 0.14 : bullAnchorX;
     this.drawGroundShadow(ctx, shadowCenterX, yGround, shadowW, liftNorm);
+
+    // Power-up / unlock auras centered on bull body (behind sprite for clean silhouette)
+    const auraCx = bullAnchorX;
+    const auraCy = sim.hitbox.y + sim.hitbox.h * 0.5;
+    const auraR = Math.max(sim.hitbox.w, sim.hitbox.h) * 0.62;
+    const aliveBull = sim.state !== 'CAUGHT' && sim.state !== 'CAUGHT_HOLD';
+
+    if (aliveBull && sim.unlocks.creamOutline) {
+      ctx.strokeStyle = 'rgba(232,223,201,0.45)';
+      ctx.lineWidth = Math.max(2, 3 * worldScale);
+      ctx.beginPath();
+      ctx.ellipse(auraCx, auraCy, auraR * 1.04, auraR * 0.88, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    if (aliveBull && sim.magnetTimer > 0) {
+      ctx.save();
+      ctx.strokeStyle = '#2FD27A';
+      ctx.lineWidth = Math.max(2.5, 3.5 * worldScale);
+      ctx.setLineDash([10 * worldScale, 8 * worldScale]);
+      ctx.lineDashOffset = -nowSec * 60;
+      ctx.globalAlpha = 0.78;
+      ctx.beginPath();
+      ctx.ellipse(auraCx, auraCy, auraR * 1.18, auraR * 0.98, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (aliveBull && sim.hasShield) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(242,178,74,0.12)';
+      ctx.strokeStyle = '#F2B24A';
+      ctx.lineWidth = Math.max(3, 4 * worldScale);
+      ctx.beginPath();
+      ctx.ellipse(auraCx, auraCy, auraR * 1.08, auraR * 0.92, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (aliveBull && sim.chargeTimer > 0) {
+      ctx.save();
+      ctx.strokeStyle = '#F2B24A';
+      ctx.lineWidth = Math.max(3.5, 5 * worldScale);
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      ctx.arc(auraCx + auraR * 0.35, auraCy, auraR * 0.88, -0.95, 0.95);
+      ctx.stroke();
+      ctx.strokeStyle = '#C97B1A';
+      ctx.lineWidth = Math.max(2, 3 * worldScale);
+      ctx.beginPath();
+      ctx.arc(auraCx + auraR * 0.5, auraCy, auraR * 0.98, -0.75, 0.75);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     if (drawBitmap) {
       computeBullSquash(sim, alpha, this.squashOut);
@@ -382,51 +349,46 @@ export class RunnerRenderer {
       }
     }
 
-    // 8. Pooled dust particles (hoof-strike puffs + impact burst)
+    // 8. Pooled dust particles, smashed obstacle debris, and floating score popups
     this.drawDust(ctx, sim, alpha);
+    drawDebris(ctx, sim.debrisPool, alpha, worldScale);
+    drawPopups(ctx, sim.popupPool, alpha, worldScale);
 
-    // 9. Debug overlays: anchor & ground line
+    // 9. Debug overlays
     if (opts.showAnchorAndGround) {
       this.drawAnchorAndGround(ctx, sim, bullAnchorX, yGround, alpha);
     }
-
-    // 10. Debug overlays: hitbox & lift indicator
     if (opts.showHitbox) {
       this.drawHitboxOverlay(ctx, sim, bullAnchorX, yGround, worldScale, alpha);
     }
 
     ctx.restore();
 
-    // 11. Screen-space brief red vignette flash on claw swipe impact (frame 9)
-    const redAlpha = getRedVignetteAlpha(sim, alpha);
+    // 10. Screen-space weather (rain/lightning on storm/mud, drifting haze on dust)
+    const nowMs = performance.now();
+    const wdt = this.lastWeatherMs ? Math.min(0.1, (nowMs - this.lastWeatherMs) / 1000) : 0.016;
+    this.lastWeatherMs = nowMs;
+    this.world.drawWeather(ctx, w, h, interpScroll, nowMs / 1000, wdt);
+
+    // 11. Screen-space red danger vignette & claw swipe flash
+    let redAlpha = getRedVignetteAlpha(sim, alpha);
+    const inPlay =
+      sim.state === 'RUN' ||
+      sim.state === 'JUMP' ||
+      sim.state === 'DUCK' ||
+      sim.state === 'STUMBLE' ||
+      sim.state === 'SWIPE';
+    if (inPlay) {
+      const gapNow = sim.prevGap + (sim.gap - sim.prevGap) * alpha;
+      const prox = Math.min(1, Math.max(0, (0.5 - gapNow) / 0.5));
+      if (prox > 0) {
+        const pulse = 0.5 + 0.5 * Math.sin(nowSec * Math.PI * 2 * (1.1 + 2.4 * prox));
+        const danger = prox * (0.22 + 0.3 * pulse);
+        if (danger > redAlpha) redAlpha = danger;
+      }
+    }
     if (redAlpha > 0.01) {
       this.drawRedVignette(ctx, w, h, redAlpha);
-    }
-  }
-
-  private drawCachedParallax(
-    ctx: CanvasRenderingContext2D,
-    cache: ParallaxLayerCache,
-    scrollX: number,
-    viewportW: number,
-    yGround: number,
-    dpr: number,
-  ): void {
-    const span = cache.spanCss;
-    const offset = ((scrollX % span) + span) % span;
-    const destY = snapDev(yGround - cache.heightCss, dpr);
-    for (let base = -offset; base < viewportW + span; base += span) {
-      ctx.drawImage(
-        cache.canvas,
-        0,
-        0,
-        cache.canvas.width,
-        cache.canvas.height,
-        snapDev(base, dpr),
-        destY,
-        span,
-        cache.heightCss,
-      );
     }
   }
 
@@ -439,14 +401,16 @@ export class RunnerRenderer {
   ): void {
     const speedFade = Math.min(1, sim.scrollSpeed / 220);
     if (speedFade <= 0.02) return;
-    ctx.fillStyle = '#ffffff';
-    ctx.globalAlpha = 0.25 * speedFade;
+    const isBronze = sim.unlocks.bronzeStreak || sim.chargeTimer > 0;
+    ctx.fillStyle = isBronze ? '#F2B24A' : '#ffffff';
+    ctx.globalAlpha = (isBronze ? 0.42 : 0.24) * speedFade;
     const streaks = sim.speedStreaks;
+    const thickness = sim.chargeTimer > 0 ? 3 : 2;
     for (let i = 0; i < streaks.length; i++) {
       const s = streaks[i];
       const x = snapDev(s.prevX + (s.x - s.prevX) * alpha, dpr);
       const y = snapDev(s.yFrac * yGround, dpr);
-      ctx.fillRect(x, y, s.length, 2);
+      ctx.fillRect(x, y, s.length * (sim.chargeTimer > 0 ? 1.4 : 1), thickness);
     }
     ctx.globalAlpha = 1;
   }
@@ -458,24 +422,9 @@ export class RunnerRenderer {
     baseWidth: number,
     liftNorm: number,
   ): void {
-    const widthScale = 1 - liftNorm * 0.62;
-    const opacity = 0.36 * (1 - liftNorm * 0.88);
-    if (opacity <= 0.01) return;
-
-    const rx = Math.max(4, baseWidth * 0.5 * widthScale);
-    const ry = Math.max(2, baseWidth * 0.068 * widthScale);
-    ctx.fillStyle = '#0f172a';
-    ctx.globalAlpha = opacity;
-    ctx.beginPath();
-    ctx.ellipse(centerX, yGround + 2, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
+    this.world.drawShadow(ctx, centerX, yGround, baseWidth, liftNorm);
   }
 
-  /**
-   * Draws a sprite frame using pxScale draw sizing and whole-device-pixel snapping:
-   * drawW = (fw / pxScale) * worldScale, drawH = (fh / pxScale) * worldScale
-   */
   private drawClipFrame(
     ctx: CanvasRenderingContext2D,
     bitmap: ImageBitmap,
@@ -562,9 +511,9 @@ export class RunnerRenderer {
       const innerR = Math.min(w, h) * 0.34;
       const outerR = Math.hypot(cx, cy);
       const grad = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
-      grad.addColorStop(0, 'rgba(220, 38, 38, 0)');
-      grad.addColorStop(0.7, 'rgba(220, 38, 38, 0.28)');
-      grad.addColorStop(1, 'rgba(220, 38, 38, 0.72)');
+      grad.addColorStop(0, 'rgba(194, 59, 34, 0)');
+      grad.addColorStop(0.7, 'rgba(194, 59, 34, 0.28)');
+      grad.addColorStop(1, 'rgba(194, 59, 34, 0.72)');
       this.cachedVignetteGrad = grad;
       this.cachedVigW = w;
       this.cachedVigH = h;
@@ -585,39 +534,70 @@ export class RunnerRenderer {
     h: number,
     kind: 'low' | 'high',
   ): void {
-    ctx.fillStyle = kind === 'low' ? '#e11d48' : '#d97706';
+    if (kind === 'low') {
+      const wickW = Math.max(2, w * 0.12);
+      const cx = x + w / 2;
+      const wick = h * 0.55;
+      ctx.fillStyle = '#7f1d1d';
+      ctx.fillRect(cx - wickW / 2, y - wick, wickW, wick + h);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = '#fca5a5';
+      ctx.fillRect(x + w * 0.12, y + 2, w * 0.18, h - 4);
+      ctx.strokeStyle = '#7f1d1d';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+      return;
+    }
+    const cx = x + w / 2;
+    ctx.strokeStyle = '#3b2f24';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(x + w * 0.2, -10);
+    ctx.lineTo(x + w * 0.2, y + 3);
+    ctx.moveTo(x + w * 0.8, -10);
+    ctx.lineTo(x + w * 0.8, y + 3);
+    ctx.stroke();
+    ctx.fillStyle = '#b91c1c';
     ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = '#18181b';
+    ctx.strokeStyle = '#fecaca';
     ctx.lineWidth = 2;
-    ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
-
+    ctx.strokeRect(x + 3, y + 3, w - 6, h - 6);
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.font = `900 ${Math.max(10, Math.min(h * 0.5, w * 0.26))}px ui-sans-serif, system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(kind === 'low' ? 'LOW' : 'HIGH', x + w * 0.5, y + h * 0.5);
+    ctx.fillText('SELL', cx, y + h * 0.54);
   }
 
-  private drawDust(
-    ctx: CanvasRenderingContext2D,
-    sim: SimulationState,
-    alpha: number,
-  ): void {
+  private drawDust(ctx: CanvasRenderingContext2D, sim: SimulationState, alpha: number): void {
     const pool = sim.dustPool;
-    ctx.fillStyle = '#e5dac7';
+    const bronze = sim.unlocks.bronzeDust;
     for (let i = 0; i < pool.length; i++) {
       const p = pool[i];
       if (!p.active) continue;
       const t = p.age / p.maxAge;
-      const baseOpacity = p.kind === 'hoof' ? 0.55 : 0.72;
-      const opacity = (1 - t) * baseOpacity;
+      let fill = bronze ? (i % 2 ? '#C97B1A' : '#DF9B46') : i % 2 ? '#DFBE8E' : '#C89E6B';
+      let baseOpacity = p.kind === 'hoof' ? 0.58 : 0.7;
+      let r = p.kind === 'hoof' ? p.radius * (0.7 + t * 1.4) : p.radius * (0.7 + t * 1.15);
+      if (p.kind === 'grit') {
+        fill = t < 0.4 ? '#f2f2f0' : '#8d939c';
+        baseOpacity = 0.95;
+        r = p.radius * (1 - t * 0.5);
+      } else if (p.kind === 'mud') {
+        fill = i % 2 ? '#4a3220' : '#6a4a2f';
+        baseOpacity = 0.95;
+        r = p.radius * (1 - t * 0.35);
+      } else if (p.kind === 'splash') {
+        fill = '#d8e6f2';
+        baseOpacity = 0.85;
+        r = p.radius * (1 - t * 0.4);
+      }
+      const opacity = (t < 0.65 ? 1 : (1 - t) / 0.35) * baseOpacity;
       if (opacity <= 0.01) continue;
       const px = p.prevX + (p.x - p.prevX) * alpha;
       const py = p.prevY + (p.y - p.prevY) * alpha;
-      const r =
-        p.kind === 'hoof'
-          ? p.radius * (0.65 + t * 1.35)
-          : p.radius * (0.65 + t * 0.85);
+      ctx.fillStyle = fill;
       ctx.globalAlpha = opacity;
       ctx.beginPath();
       ctx.arc(px, py, r, 0, Math.PI * 2);

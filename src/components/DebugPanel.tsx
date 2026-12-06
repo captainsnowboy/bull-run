@@ -85,7 +85,7 @@ export function DebugPanel({
 
   const gateLine =
     gate.status === 'measuring'
-      ? `GATE: MEASURING ${gate.elapsedRunSec.toFixed(1)}s / 10.0s`
+      ? `GATE: MEASURING ${gate.elapsedRunSec.toFixed(1)}s / 5.0s`
       : `GATE: ${gate.message}`;
 
   const gapPct = Math.round(gap * 100);
@@ -110,9 +110,10 @@ export function DebugPanel({
 
   return (
     <>
-      {/* Top-left FPS, DPR, Tier, Resident MB, GAP bar & Performance Gate Overlay */}
+      {/* Top-left FPS, DPR, Tier, Resident MB, GAP bar & Performance Gate Overlay (debug only) */}
       <div
-        className="pointer-events-none fixed top-2.5 left-2.5 z-20 max-w-[min(370px,calc(100vw-96px))] rounded-md border border-slate-700/80 bg-slate-950/84 px-3 py-2 font-mono text-[11px] leading-snug text-slate-100 tabular-nums backdrop-blur-xs"
+        hidden={!panelOpen}
+        className="pointer-events-none fixed top-14 left-2.5 z-40 max-w-[min(370px,calc(100vw-96px))] rounded-md border border-slate-700/80 bg-slate-950/92 px-3 py-2 font-mono text-[11px] leading-snug text-slate-100 tabular-nums"
         aria-live="polite"
       >
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -199,9 +200,9 @@ export function DebugPanel({
         <div className={`mt-1 font-semibold ${gateColor}`}>{gateLine}</div>
       </div>
 
-      {/* Top-right Debug Panel toggle & drawer */}
+      {/* Top-right Debug Panel toggle & drawer (positioned below HUD buttons) */}
       <div
-        className="fixed top-2.5 right-2.5 z-30 flex flex-col items-end"
+        className="fixed top-14 right-2.5 z-40 flex flex-col items-end"
         onPointerDown={stopEvent}
         onPointerUp={stopEvent}
         onPointerMove={stopEvent}
@@ -210,13 +211,13 @@ export function DebugPanel({
         <button
           type="button"
           onClick={onTogglePanel}
-          className="min-h-[36px] rounded-md border border-slate-700 bg-slate-950/88 px-3 py-1.5 font-mono text-xs font-semibold text-slate-100 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-amber-400 whitespace-nowrap"
+          className={`min-h-[28px] rounded-md border border-slate-700 bg-slate-950/92 px-2 py-1 font-mono text-[10px] font-semibold text-slate-100 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-amber-400 whitespace-nowrap ${panelOpen ? '' : 'opacity-60'}`}
         >
           {panelOpen ? 'Close Debug' : 'Debug'}
         </button>
 
         {panelOpen && (
-          <div className="mt-1.5 max-h-[calc(100svh-64px)] w-[min(290px,calc(100vw-20px))] touch-pan-y overflow-y-auto rounded-md border border-slate-700/90 bg-slate-950/92 p-3 text-xs text-slate-100 shadow-xl backdrop-blur-xs">
+          <div className="mt-1.5 max-h-[calc(100svh-64px)] w-[min(290px,calc(100vw-20px))] touch-pan-y overflow-y-auto rounded-md border border-slate-700/90 bg-slate-950/95 p-3 text-xs text-slate-100 shadow-xl">
             {/* State buttons */}
             <div>
               <div className="mb-1.5 text-[11px] font-medium text-slate-400">

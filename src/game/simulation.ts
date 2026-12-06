@@ -1,3 +1,38 @@
+import {
+  createObstaclePool,
+  createDirector,
+  resetObstacles,
+  spawnIfDue,
+  moveObstacles,
+  obstacleRect,
+  debrisColors,
+  type Obstacle,
+  type Director,
+  type Rect as ObsRect,
+  type PickupSpawner,
+} from './obstacles';
+import {
+  allocCoinGroup,
+  allocPickup,
+  createAfterimagePool,
+  createCandlePool,
+  createCoinGroupPool,
+  createDebrisPool,
+  createPickupPool,
+  createPopupPool,
+  spawnCandleParticle,
+  spawnDebrisBurst,
+  spawnPopup,
+  type CandleParticle,
+  type ChargeAfterimage,
+  type CoinGroup,
+  type DebrisPiece,
+  type FloatingPopup,
+  type Pickup,
+  type PickupKind,
+} from './pickups';
+import type { UnlockFlags } from './meta';
+import type { SoundEvent } from './sound';
 import type {
   ClipDef,
   ClipKey,
@@ -12,8 +47,7 @@ import type {
 } from './types';
 
 /**
- * Pure Step 1C simulation module.
- * Zero DOM, zero Canvas, zero React, zero per-frame allocations.
+ * Pure simulation module (zero DOM, zero Canvas, zero React, zero per-frame allocations).
  */
 
 export const FIXED_DT = 1 / 60;
@@ -21,18 +55,18 @@ export const MAX_ACCUM_DT = 0.1;
 export const MAX_SUBSTEPS = 5;
 
 export const DEFAULT_SIM_CONFIG: SimConfig = {
-  bullHFrac: 0.4,
-  yGroundFrac: 0.78,
+  bullHFrac: 0.31,
+  yGroundFrac: 0.79,
   jumpRate: 1.4,
-  bearScale: 0.55, // Step 1C: bear-run matches bears inside swipe/caught clips
+  bearScale: 1.0,
   baseScrollSpeedPx: 1216,
   hitGapCost: 0.3,
 };
 
-// Timing constants (Step 1 + 1B + 1C)
-const DUCK_SQUASH_SEC = 0.07; // 70 ms squash on duck entry
-const STUMBLE_HIT_STOP_SEC = 0.06; // Step 1C: 60 ms hit-stop on frame 0
-const STUMBLE_DURATION_SEC = 1.3; // Step 1C: stumble stretched to ~1.3 s
+// Timing constants
+const DUCK_SQUASH_SEC = 0.07;
+const STUMBLE_HIT_STOP_SEC = 0.06;
+const STUMBLE_DURATION_SEC = 1.3;
 const STUMBLE_SPEED_MULT = 0.55;
 const STUMBLE_HOLD_SEC = 0.9;
 const STUMBLE_RECOVER_SEC = 1.2;
@@ -45,7 +79,7 @@ const STUMBLE_NUDGE_FRAC = 0.05;
 const STUMBLE_NUDGE_RECOVER_SEC = 1.2;
 const STUMBLE_INVULN_SEC = 1.0;
 
-// Step 1C: Claw swipe rule
+// Claw swipe rule
 const CLAW_TRIGGER_GAP = 0.3;
 const CLAW_COOLDOWN_SEC = 4.0;
 const CLAW_IMPACT_FRAME = 9;
@@ -56,43 +90,54 @@ const CLAW_SHAKE_SEC = 0.16;
 const CLAW_SHAKE_AMP_PX = 6;
 const RED_VIGNETTE_SEC = 0.32;
 
-// Step 1C: Caught -> Caught-hold rule
+// Caught -> Caught-hold rule
 const CAUGHT_HIT_STOP_SEC = 0.06;
 const CAUGHT_SHAKE_SEC = 0.15;
 const CAUGHT_SHAKE_AMP_PX = 6;
 const CAUGHT_SCROLL_EASE_SEC = 0.4;
 const CAUGHT_RESTART_TAP_DELAY_SEC = 0.6;
 
-// Chase & running feel
-const GAP_RECOVERY_PER_SEC = 0.04;
+// Chase & scoring constants
+const GAP_RECOVERY_DELAY_SEC = 3.0;
+const GAP_RECOVERY_PER_SEC = 0.05;
+const COIN_GAP_GAIN = 0.02;
+const GOLD_BAR_GAP_GAIN = 0.06;
+const COMBO_WINDOW_SEC = 1.2;
+export const CHARGE_MAX = 12;
+const CHARGE_DURATION_SEC = 3.5;
+const CHARGE_SPEED_MULT = 1.2;
+const MAGNET_DURATION_SEC = 8.0;
+const MAGNET_RADIUS_WORLD = 260;
+const SLOW_MO_DURATION_SEC = 0.25;
+const SLOW_MO_SCALE = 0.7;
+
 const RESTART_SLIDE_IN_SEC = 0.5;
 const CAMERA_BOB_AMP_PX = 2;
 const HOOF_STRIKE_THRESHOLD_WORLD = 3;
-const HOOF_PUFF_LIFE_SEC = 0.4;
 
-// Bull framing bounds (portrait-safe width cap + orientation anchor X)
-const BULL_MAX_W_FRAC = 0.62;
-const PORTRAIT_ANCHOR_X_FRAC = 0.42;
-const LANDSCAPE_ANCHOR_X_FRAC = 0.3;
+// Bull framing bounds
+const BULL_MAX_W_FRAC = 0.5;
+const PORTRAIT_ANCHOR_X_FRAC = 0.4;
+const LANDSCAPE_ANCHOR_X_FRAC = 0.29;
 
-// Hitbox & test-box proportions relative to run clip world dimensions
+// Hitbox & test-box proportions
 const HITBOX_WIDTH_FRAC = 0.55;
 const HITBOX_RUN_HEIGHT_FRAC = 0.86;
 const HITBOX_DUCK_HEIGHT_RATIO = 0.6;
 
-// Test box sizes in run-clip world units (scaled by worldScale)
-const LOW_BOX_W_WORLD = 32;
-const LOW_BOX_H_WORLD = 24;
-const HIGH_BOX_W_WORLD = 46;
+const LOW_BOX_W_WORLD = 30;
+const LOW_BOX_H_WORLD = 44;
+const HIGH_BOX_W_WORLD = 58;
 const HIGH_BOX_BOTTOM_RATIO = 0.68;
 const HIGH_BOX_TOP_RATIO = 0.94;
 
-const DUST_POOL_SIZE = 48;
+const DUST_POOL_SIZE = 56;
 const SPEED_STREAK_COUNT = 5;
 
 export interface SimInput {
   jumpPressed: boolean;
   duckHeld: boolean;
+  chargePressed: boolean;
   restartPressed: boolean;
 }
 
@@ -105,6 +150,15 @@ export interface ClipReadyFlags {
 
 export interface SimStepEvents {
   vibrateMs: number;
+  sounds: SoundEvent[];
+  soundCount: number;
+  comboForSound: number;
+}
+
+export function pushSoundEvent(ev: SimStepEvents, sound: SoundEvent): void {
+  if (ev.soundCount < ev.sounds.length) {
+    ev.sounds[ev.soundCount++] = sound;
+  }
 }
 
 export interface SimulationState {
@@ -113,7 +167,6 @@ export interface SimulationState {
   viewportW: number;
   viewportH: number;
 
-  // Derived in tier-independent world units from clips.json
   runMaxBottomWorld: number;
   stumbleMaxBottomWorld: number;
   jumpMaxLiftWorld: number;
@@ -123,12 +176,37 @@ export interface SimulationState {
   clipTime: number;
   frameIndex: number;
 
-  // Step 1B / 1C: Chase gap (0 = caught, 1 = bear off screen)
+  // Chase gap (0 = caught, 1 = bear off screen)
   gap: number;
   prevGap: number;
   hitsLanded: number;
+  sinceLastHitSec: number;
   bearRunClipTime: number;
   bearRunFrameIndex: number;
+
+  // Gameplay scoring, coins, combo, power-ups
+  distanceScore: number;
+  coins: number;
+  coinScore: number;
+  combo: number;
+  comboCoins: number;
+  comboTimer: number;
+  maxCombo: number;
+  closeCalls: number;
+  perfectArcs: number;
+  chargeMeter: number;
+  chargeTimer: number;
+  hasShield: boolean;
+  magnetTimer: number;
+  slowMoTimer: number;
+  cameraZoom: number;
+  prevCameraZoom: number;
+  afterimageCooldown: number;
+
+  // Location & unlocks modifiers
+  locationSpeedMult: number;
+  bearRegrowthMult: number;
+  unlocks: UnlockFlags;
 
   // Stumble reaction
   stumbleElapsed: number;
@@ -145,25 +223,25 @@ export interface SimulationState {
   prevNudgeTimer: number;
   invulnTimer: number;
 
-  // Step 1C: Claw swipe reaction
+  // Claw swipe reaction
   clawCooldownTimer: number;
   swipeImpactFired: boolean;
   swipeSpeedDipTimer: number;
   redVignetteTimer: number;
   prevRedVignetteTimer: number;
 
-  // Step 1C: Caught -> Caught-hold
+  // Caught -> Caught-hold
   caughtHitStopTimer: number;
   caughtScrollTimer: number;
   caughtStartSpeed: number;
   caughtClipStarted: boolean;
   caughtHoldElapsed: number;
 
-  // Restart slide-in from left
+  // Restart slide-in
   slideInTimer: number;
   prevSlideInTimer: number;
 
-  // Hoof-strike dust detector & camera bob
+  // Hoof-strike detector & camera bob
   wasAboveStrike: boolean;
   nextHoofFront: boolean;
   cameraBobY: number;
@@ -188,11 +266,31 @@ export interface SimulationState {
   // Reusable structs & pools (zero allocations per frame)
   hitbox: Rect;
   testBox: TestBox;
+  obstacles: Obstacle[];
+  director: Director;
+  pickups: Pickup[];
+  coinGroups: CoinGroup[];
+  nextCoinGroupId: number;
+  debrisPool: DebrisPiece[];
+  popupPool: FloatingPopup[];
+  candlePool: CandleParticle[];
+  afterimages: ChargeAfterimage[];
+  pickupSpawner: PickupSpawner;
+
+  pace: number;
+  surface: 'tar' | 'wet' | 'mud' | 'dust';
+  obstacleRect: ObsRect;
   dustPool: DustParticle[];
   dustNextIdx: number;
   speedStreaks: SpeedStreak[];
 
   rngState: number;
+}
+
+export function getTotalScore(sim: SimulationState): number {
+  return Math.floor(
+    sim.distanceScore + sim.coinScore + sim.closeCalls * 25 + sim.perfectArcs * 100,
+  );
 }
 
 export function clipPxScale(clip: ClipDef): number {
@@ -207,28 +305,16 @@ export function clipWorldH(clip: ClipDef): number {
   return clip.fh / clipPxScale(clip);
 }
 
-/**
- * Lift above the ground in tier-independent world pixels: (anchor.y - bottoms[i]) / pxScale.
- */
 export function liftAtWorld(clip: ClipDef, frameIndex: number): number {
   const bottoms = clip.bottoms;
-  if (!bottoms || bottoms.length === 0) {
-    return 0;
-  }
+  if (!bottoms || bottoms.length === 0) return 0;
   const idx =
     frameIndex < 0 ? 0 : frameIndex >= bottoms.length ? bottoms.length - 1 : frameIndex;
   const lift = (clip.anchor[1] - bottoms[idx]) / clipPxScale(clip);
   return lift > 0 ? lift : 0;
 }
 
-/**
- * Exported scaled lift in screen CSS pixels for gameplay collision & telemetry.
- */
-export function liftAtScaled(
-  clip: ClipDef,
-  frameIndex: number,
-  worldScale: number,
-): number {
+export function liftAtScaled(clip: ClipDef, frameIndex: number, worldScale: number): number {
   return liftAtWorld(clip, frameIndex) * worldScale;
 }
 
@@ -244,12 +330,7 @@ function computeWorldScale(
 }
 
 export function getDrawScale(sim: SimulationState): number {
-  return computeWorldScale(
-    sim.clips,
-    sim.viewportW,
-    sim.viewportH,
-    sim.config.bullHFrac,
-  );
+  return computeWorldScale(sim.clips, sim.viewportW, sim.viewportH, sim.config.bullHFrac);
 }
 
 export function getRunDrawWidthCss(sim: SimulationState): number {
@@ -266,9 +347,6 @@ export function getAnchorX(sim: SimulationState): number {
   return xFrac * sim.viewportW;
 }
 
-/**
- * Effective bull screen anchor X including stumble nudge-back and restart slide-in.
- */
 export function getBullAnchorX(sim: SimulationState, alpha = 1): number {
   const baseX = getAnchorX(sim);
 
@@ -291,29 +369,20 @@ export function getBullAnchorX(sim: SimulationState, alpha = 1): number {
   return baseX + nudgeOffset + slideOffset;
 }
 
-/**
- * Chasing bear anchor X along the ground line:
- * x = bullAnchorX - bullWidthPx * 0.5 - (gap * bullWidthPx * 1.5)
- */
 export function getBearChaseX(sim: SimulationState, alpha = 1): number {
   const bullAnchorX = getBullAnchorX(sim, alpha);
-  const bullWidthPx = clipWorldW(sim.clips.run) * getDrawScale(sim);
+  const ws = getDrawScale(sim);
+  const bullWidthPx = clipWorldW(sim.clips.run) * ws;
   const interpGap = sim.prevGap + (sim.gap - sim.prevGap) * alpha;
-  return bullAnchorX - bullWidthPx * 0.5 - interpGap * bullWidthPx * 1.5;
+  const swipeOff = (sim.clips['bear-run'].swipeStart?.bearOffsetX_worldUnits ?? -188) * ws;
+  const extra = Math.max(0, interpGap - CLAW_TRIGGER_GAP);
+  return bullAnchorX + swipeOff - extra * bullWidthPx * 1.5;
 }
 
-/**
- * Bear world scale (CSS px per bear world-px) using BEAR_SCALE (default 0.55)
- * so bear-run matches the bears inside swipe / caught / caught-hold.
- */
 export function getBearWorldScale(sim: SimulationState): number {
-  const bullDrawnH = clipWorldH(sim.clips.run) * getDrawScale(sim);
-  return (bullDrawnH * sim.config.bearScale) / clipWorldH(sim.clips['bear-run']);
+  return getDrawScale(sim) * sim.config.bearScale;
 }
 
-/**
- * Pingpong frame index helper: 0..N-1..1..0 smoothly.
- */
 export function pingPongFrameIndex(frames: number, step: number): number {
   if (frames <= 1) return 0;
   const cycle = 2 * (frames - 1);
@@ -321,13 +390,8 @@ export function pingPongFrameIndex(frames: number, step: number): number {
   return pos < frames ? pos : cycle - pos;
 }
 
-/**
- * Time in seconds until the active test box reaches the bull's hitbox right edge.
- */
 export function getTimeToTestBoxSec(sim: SimulationState): number {
-  if (!sim.testBox.active || sim.scrollSpeed <= 1) {
-    return Infinity;
-  }
+  if (!sim.testBox.active || sim.scrollSpeed <= 1) return Infinity;
   const dist = sim.testBox.x - (sim.hitbox.x + sim.hitbox.w);
   if (dist < 0) return 0;
   return dist / sim.scrollSpeed;
@@ -389,7 +453,7 @@ export function createSimulation(
     });
   }
 
-  const streakYFracs = [0.22, 0.36, 0.51, 0.64, 0.74];
+  const streakYFracs = [0.2, 0.34, 0.49, 0.62, 0.72];
   const streakLengths = [72, 118, 86, 134, 96];
   const streakMults = [1.45, 1.8, 1.55, 1.95, 1.65];
   const speedStreaks: SpeedStreak[] = [];
@@ -404,12 +468,9 @@ export function createSimulation(
     });
   }
 
-  const suggestedBear = clips['bear-run'].suggestedBearScale ?? DEFAULT_SIM_CONFIG.bearScale;
-  const config: SimConfig = {
-    ...DEFAULT_SIM_CONFIG,
-    bearScale: suggestedBear,
-    ...initialConfig,
-  };
+  const config: SimConfig = { ...DEFAULT_SIM_CONFIG, ...initialConfig };
+  const pickups = createPickupPool();
+  const coinGroups = createCoinGroupPool();
 
   const sim: SimulationState = {
     clips,
@@ -429,8 +490,37 @@ export function createSimulation(
     gap: 1.0,
     prevGap: 1.0,
     hitsLanded: 0,
+    sinceLastHitSec: 5.0,
     bearRunClipTime: 0,
     bearRunFrameIndex: 0,
+
+    distanceScore: 0,
+    coins: 0,
+    coinScore: 0,
+    combo: 1,
+    comboCoins: 0,
+    comboTimer: 0,
+    maxCombo: 1,
+    closeCalls: 0,
+    perfectArcs: 0,
+    chargeMeter: 0,
+    chargeTimer: 0,
+    hasShield: false,
+    magnetTimer: 0,
+    slowMoTimer: 0,
+    cameraZoom: 1,
+    prevCameraZoom: 1,
+    afterimageCooldown: 0,
+
+    locationSpeedMult: 1,
+    bearRegrowthMult: 1,
+    unlocks: {
+      bronzeDust: false,
+      candleTrail: false,
+      chargeBurst: false,
+      creamOutline: false,
+      bronzeStreak: false,
+    },
 
     stumbleElapsed: 0,
     stumbleClipStarted: false,
@@ -480,37 +570,91 @@ export function createSimulation(
     prevScrollDistance: 0,
 
     hitbox: { x: 0, y: 0, w: 0, h: 0 },
-    testBox: {
-      active: false,
-      kind: 'low',
-      x: 0,
-      prevX: 0,
-      y: 0,
-      w: 0,
-      h: 0,
-    },
+    testBox: { active: false, kind: 'low', x: 0, prevX: 0, y: 0, w: 0, h: 0 },
+    obstacles: createObstaclePool(),
+    director: createDirector(),
+    pickups,
+    coinGroups,
+    nextCoinGroupId: 1,
+    debrisPool: createDebrisPool(),
+    popupPool: createPopupPool(),
+    candlePool: createCandlePool(),
+    afterimages: createAfterimagePool(),
+    pickupSpawner: null as unknown as PickupSpawner,
+
+    pace: 1,
+    surface: 'tar',
+    obstacleRect: { x: 0, y: 0, w: 0, h: 0 },
     dustPool,
     dustNextIdx: 0,
     speedStreaks,
     rngState: 0x1337c0de,
   };
 
+  sim.pickupSpawner = {
+    beginGroup: (total: number) => {
+      const id = sim.nextCoinGroupId++;
+      allocCoinGroup(sim.coinGroups, id, total);
+      return id;
+    },
+    spawnCoin: (x: number, y: number, groupId: number) => {
+      const p = allocPickup(sim.pickups);
+      if (!p) return;
+      const ws = getDrawScale(sim);
+      p.active = true;
+      p.kind = 'coin';
+      p.x = x;
+      p.prevX = x;
+      p.y = y;
+      p.prevY = y;
+      p.radius = Math.max(10, 20 * ws);
+      p.phase = x * 0.02;
+      p.groupId = groupId;
+      p.magnetized = false;
+    },
+    spawnGoldBar: (x: number, y: number) => {
+      const p = allocPickup(sim.pickups);
+      if (!p) return;
+      const ws = getDrawScale(sim);
+      p.active = true;
+      p.kind = 'goldBar';
+      p.x = x;
+      p.prevX = x;
+      p.y = y;
+      p.prevY = y;
+      p.radius = Math.max(12, 22 * ws);
+      p.phase = 0;
+      p.groupId = 0;
+      p.magnetized = false;
+    },
+    spawnPowerup: (kind: Extract<PickupKind, 'shield' | 'magnet'>, x: number, y: number) => {
+      const p = allocPickup(sim.pickups);
+      if (!p) return;
+      const ws = getDrawScale(sim);
+      p.active = true;
+      p.kind = kind;
+      p.x = x;
+      p.prevX = x;
+      p.y = y;
+      p.prevY = y;
+      p.radius = Math.max(14, 24 * ws);
+      p.phase = 0;
+      p.groupId = 0;
+      p.magnetized = false;
+    },
+  };
+
   updateHitbox(sim);
   return sim;
 }
 
-export function replaceClipsManifest(
-  sim: SimulationState,
-  newClips: ClipsManifest,
-): void {
+export function replaceClipsManifest(sim: SimulationState, newClips: ClipsManifest): void {
   sim.clips = newClips;
   sim.runMaxBottomWorld = computeMaxBottomWorld(newClips.run);
   sim.stumbleMaxBottomWorld = computeMaxBottomWorld(newClips.stumble);
   sim.jumpMaxLiftWorld = computeMaxLiftWorld(newClips.jump);
   updateHitbox(sim);
-  if (sim.testBox.active) {
-    recomputeTestBoxVertical(sim);
-  }
+  if (sim.testBox.active) recomputeTestBoxVertical(sim);
 }
 
 function getTargetScrollSpeed(
@@ -524,11 +668,7 @@ function getTargetScrollSpeed(
   return config.baseScrollSpeedPx * worldScale * speedMultiplier;
 }
 
-export function resizeSimulation(
-  sim: SimulationState,
-  viewportW: number,
-  viewportH: number,
-): void {
+export function resizeSimulation(sim: SimulationState, viewportW: number, viewportH: number): void {
   sim.viewportW = Math.max(1, viewportW);
   sim.viewportH = Math.max(1, viewportH);
 
@@ -541,10 +681,7 @@ export function resizeSimulation(
       sim.speedMultiplier,
     );
   }
-
-  if (sim.testBox.active) {
-    recomputeTestBoxVertical(sim);
-  }
+  if (sim.testBox.active) recomputeTestBoxVertical(sim);
   updateHitbox(sim);
 }
 
@@ -563,61 +700,94 @@ function allocDustParticle(sim: SimulationState): DustParticle {
 
 function spawnDustBurst(sim: SimulationState, originX: number, originY: number): void {
   const worldScale = getDrawScale(sim);
-  const count = 16;
+  const surf = sim.surface;
+  // tar: grit sparks; wet: splashes; mud: clods; dust: billowing tan dust cloud!
+  const count = surf === 'tar' ? 7 : surf === 'wet' ? 14 : surf === 'dust' ? 18 : 16;
   for (let i = 0; i < count; i++) {
     const p = allocDustParticle(sim);
     const angle = Math.PI + (nextRand(sim) - 0.5) * Math.PI * 0.95;
-    const speed = (90 + nextRand(sim) * 260) * worldScale;
+    const speed =
+      (surf === 'tar' ? 120 + nextRand(sim) * 200 : surf === 'dust' ? 80 + nextRand(sim) * 220 : 90 + nextRand(sim) * 260) *
+      worldScale;
     p.active = true;
-    p.kind = 'burst';
+    p.kind = surf === 'tar' ? 'grit' : surf === 'wet' ? 'splash' : surf === 'dust' ? 'burst' : 'mud';
     p.x = originX + (nextRand(sim) - 0.5) * 44 * worldScale;
-    p.y = originY - nextRand(sim) * 10 * worldScale;
+    p.y = originY - nextRand(sim) * 12 * worldScale;
     p.prevX = p.x;
     p.prevY = p.y;
     p.vx = Math.cos(angle) * speed - 60 * worldScale;
-    p.vy = -Math.abs(Math.sin(angle) * speed) - 40 * worldScale;
-    p.radius = (5 + nextRand(sim) * 11) * worldScale;
+    p.vy = -Math.abs(Math.sin(angle) * speed) - (surf === 'dust' ? 28 : 40) * worldScale;
+    p.radius =
+      (surf === 'tar'
+        ? 1.8 + nextRand(sim) * 2.2
+        : surf === 'wet'
+          ? 2.5 + nextRand(sim) * 3
+          : surf === 'dust'
+            ? 8 + nextRand(sim) * 12
+            : 5 + nextRand(sim) * 7) * worldScale;
     p.age = 0;
-    p.maxAge = 0.32 + nextRand(sim) * 0.28;
+    p.maxAge =
+      surf === 'tar' ? 0.25 + nextRand(sim) * 0.2 : surf === 'dust' ? 0.52 + nextRand(sim) * 0.35 : 0.4 + nextRand(sim) * 0.35;
   }
 }
 
 function spawnHoofDustPuff(sim: SimulationState, isFrontHoof: boolean): void {
+  const surf = sim.surface;
   const worldScale = getDrawScale(sim);
   const bullW = clipWorldW(sim.clips.run) * worldScale;
   const anchorX = getBullAnchorX(sim, 1);
   const yGround = getGroundY(sim);
   const hoofX = anchorX + (isFrontHoof ? 0.2 : -0.2) * bullW;
 
-  for (let i = 0; i < 2; i++) {
+  // 1,800-pt unlock: Green candle trail rises softly behind hooves
+  if (sim.unlocks.candleTrail && sim.director.enabled && nextRand(sim) < 0.6) {
+    spawnCandleParticle(sim.candlePool, anchorX - bullW * 0.26, yGround, worldScale, () => nextRand(sim));
+  }
+
+  // Hard tar road NEVER emits hoof dust!
+  if (surf === 'tar') return;
+
+  if (surf === 'dust') {
+    // Soft tan circular dust clouds (ONLY on 'dust' surface!)
+    for (let i = 0; i < 3; i++) {
+      const p = allocDustParticle(sim);
+      p.active = true;
+      p.kind = 'hoof';
+      p.x = hoofX + (nextRand(sim) - 0.5) * 18 * worldScale;
+      p.y = yGround - (2 + nextRand(sim) * 8) * worldScale;
+      p.prevX = p.x;
+      p.prevY = p.y;
+      p.vx = -(20 + nextRand(sim) * 70) * worldScale;
+      p.vy = -(48 + nextRand(sim) * 68) * worldScale;
+      p.radius = (8 + nextRand(sim) * 9) * worldScale;
+      p.age = 0;
+      p.maxAge = 0.42 + nextRand(sim) * 0.22;
+    }
+    return;
+  }
+
+  const n = surf === 'mud' ? 3 : 2;
+  for (let i = 0; i < n; i++) {
     const p = allocDustParticle(sim);
     p.active = true;
-    p.kind = 'hoof';
+    p.kind = surf === 'mud' ? 'mud' : 'splash';
     p.x = hoofX + (nextRand(sim) - 0.5) * 14 * worldScale;
     p.y = yGround - (1 + nextRand(sim) * 5) * worldScale;
     p.prevX = p.x;
     p.prevY = p.y;
-    p.vx = -(25 + nextRand(sim) * 45) * worldScale;
-    p.vy = -(22 + nextRand(sim) * 28) * worldScale;
-    p.radius = (4.5 + nextRand(sim) * 4.5) * worldScale;
+    p.vx = -(sim.scrollSpeed * 0.7 + (40 + nextRand(sim) * 120) * worldScale);
+    p.vy = -(110 + nextRand(sim) * (surf === 'mud' ? 260 : 150)) * worldScale;
+    p.radius = (surf === 'mud' ? 3.5 + nextRand(sim) * 4.5 : 2 + nextRand(sim) * 2.5) * worldScale;
     p.age = 0;
-    p.maxAge = HOOF_PUFF_LIFE_SEC;
+    p.maxAge = 0.45 + nextRand(sim) * 0.25;
   }
 }
 
-function checkHoofStrike(
-  sim: SimulationState,
-  clip: ClipDef,
-  maxBottomWorld: number,
-): void {
+function checkHoofStrike(sim: SimulationState, clip: ClipDef, maxBottomWorld: number): void {
   const bottoms = clip.bottoms;
   if (!bottoms || bottoms.length === 0) return;
   const idx =
-    sim.frameIndex < 0
-      ? 0
-      : sim.frameIndex >= bottoms.length
-        ? bottoms.length - 1
-        : sim.frameIndex;
+    sim.frameIndex < 0 ? 0 : sim.frameIndex >= bottoms.length ? bottoms.length - 1 : sim.frameIndex;
   const bWorld = bottoms[idx] / clipPxScale(clip);
   if (bWorld < maxBottomWorld - HOOF_STRIKE_THRESHOLD_WORLD) {
     sim.wasAboveStrike = true;
@@ -653,7 +823,7 @@ export function enterRun(sim: SimulationState, startFrame = 0): void {
   updateHitbox(sim);
 }
 
-export function enterJump(sim: SimulationState): void {
+export function enterJump(sim: SimulationState): boolean {
   if (
     sim.state === 'JUMP' ||
     sim.state === 'STUMBLE' ||
@@ -661,7 +831,7 @@ export function enterJump(sim: SimulationState): void {
     sim.state === 'CAUGHT' ||
     sim.state === 'CAUGHT_HOLD'
   ) {
-    return;
+    return false;
   }
   sim.state = 'JUMP';
   sim.activeClip = 'jump';
@@ -678,20 +848,21 @@ export function enterJump(sim: SimulationState): void {
     sim.speedMultiplier,
   );
   updateHitbox(sim);
+  return true;
 }
 
-export function enterDuck(sim: SimulationState, forcedByDebug = false): void {
+export function enterDuck(sim: SimulationState, forcedByDebug = false): boolean {
   if (
     sim.state === 'STUMBLE' ||
     sim.state === 'SWIPE' ||
     sim.state === 'CAUGHT' ||
     sim.state === 'CAUGHT_HOLD'
   ) {
-    return;
+    return false;
   }
   if (sim.state === 'DUCK') {
     if (forcedByDebug) sim.debugForcedDuck = true;
-    return;
+    return false;
   }
   sim.state = 'DUCK';
   sim.activeClip = 'duck';
@@ -708,30 +879,64 @@ export function enterDuck(sim: SimulationState, forcedByDebug = false): void {
     sim.speedMultiplier,
   );
   updateHitbox(sim);
+  return true;
 }
 
-/**
- * Step 1C: Obstacle hit -> STUMBLE reaction (non-fatal unless gap reaches 0).
- */
+export function triggerCharge(sim: SimulationState, eventsOut?: SimStepEvents): boolean {
+  const playing = sim.state === 'RUN' || sim.state === 'JUMP' || sim.state === 'DUCK';
+  if (!playing || sim.chargeMeter < CHARGE_MAX || sim.chargeTimer > 0) return false;
+
+  sim.chargeMeter = 0;
+  sim.chargeTimer = CHARGE_DURATION_SEC;
+  sim.shakeTimer = 0.14;
+  sim.shakeDuration = 0.14;
+  sim.shakeAmp = 5;
+  sim.gap = Math.min(1, sim.gap + 0.12);
+
+  const ws = getDrawScale(sim);
+  const bx = getBullAnchorX(sim, 1);
+  const by = getGroundY(sim) - 165 * ws;
+  spawnPopup(sim.popupPool, bx, by, 'CHARGE!', 'SMASH EVERYTHING', '#F2B24A');
+
+  // 4,000-pt unlock: radial arc of 12 bonus coins ahead on Charge activation!
+  if (sim.unlocks.chargeBurst) {
+    for (let i = 0; i < 12; i++) {
+      const u = i / 11;
+      const cx = bx + (220 + i * 54) * ws;
+      const cy = getGroundY(sim) - (78 + Math.sin(u * Math.PI) * 115) * ws;
+      sim.pickupSpawner.spawnCoin(cx, cy, 0);
+    }
+  }
+
+  if (eventsOut) {
+    eventsOut.vibrateMs = 55;
+    pushSoundEvent(eventsOut, 'charge');
+  }
+  return true;
+}
+
 export function triggerStumble(
   sim: SimulationState,
   stumbleClipReady: boolean,
   bypassInvuln = false,
   caughtClipReady = true,
+  eventsOut?: SimStepEvents,
 ): void {
-  if (sim.state === 'CAUGHT' || sim.state === 'CAUGHT_HOLD') {
-    return;
-  }
-  if (!bypassInvuln && sim.invulnTimer > 0) {
-    return;
-  }
+  if (sim.state === 'CAUGHT' || sim.state === 'CAUGHT_HOLD') return;
+  if (!bypassInvuln && sim.invulnTimer > 0) return;
 
   sim.hitsLanded++;
+  sim.sinceLastHitSec = 0;
+  // Reset combo on unshielded hit
+  sim.combo = 1;
+  sim.comboCoins = 0;
+  sim.comboTimer = 0;
+
   sim.gap = Math.max(0, sim.gap - sim.config.hitGapCost);
 
   if (sim.gap <= 0.0001) {
     sim.gap = 0;
-    enterCaught(sim, caughtClipReady);
+    enterCaught(sim, caughtClipReady, eventsOut);
     return;
   }
 
@@ -748,13 +953,12 @@ export function triggerStumble(
     sim.frameIndex = 0;
     sim.stumbleClipStarted = true;
   } else {
-    // Keep drawing run until stumble is ready (never decode during a hit)
     sim.activeClip = 'run';
     sim.stumbleClipStarted = false;
   }
 
   sim.speedMultiplier = STUMBLE_SPEED_MULT;
-  sim.stumbleHitStopTimer = STUMBLE_HIT_STOP_SEC; // 60 ms on frame 0
+  sim.stumbleHitStopTimer = STUMBLE_HIT_STOP_SEC;
   sim.stumbleHoldTimer = STUMBLE_HOLD_SEC;
   sim.stumbleRecoverTimer = STUMBLE_RECOVER_SEC;
   sim.stumbleSquashTimer = STUMBLE_SQUASH_SEC;
@@ -778,19 +982,16 @@ export function triggerStumble(
   );
 
   spawnDustBurst(sim, getBullAnchorX(sim, 1), getGroundY(sim));
+  if (eventsOut) {
+    eventsOut.vibrateMs = 60;
+    pushSoundEvent(eventsOut, 'hit');
+  }
   updateHitbox(sim);
 }
 
-/**
- * Step 1C: Bear claw swipe reaction (hasBear clip, impact at frame 9).
- */
-export function triggerSwipe(sim: SimulationState, swipeClipReady: boolean): boolean {
-  if (!swipeClipReady) {
-    return false;
-  }
-  if (sim.state === 'CAUGHT' || sim.state === 'CAUGHT_HOLD' || sim.state === 'SWIPE') {
-    return false;
-  }
+export function triggerSwipe(sim: SimulationState, swipeClipReady: boolean, eventsOut?: SimStepEvents): boolean {
+  if (!swipeClipReady) return false;
+  if (sim.state === 'CAUGHT' || sim.state === 'CAUGHT_HOLD' || sim.state === 'SWIPE') return false;
   sim.state = 'SWIPE';
   sim.activeClip = 'swipe';
   sim.clipTime = 0;
@@ -800,14 +1001,12 @@ export function triggerSwipe(sim: SimulationState, swipeClipReady: boolean): boo
   sim.duckSquashTimer = 0;
   sim.prevDuckSquashTimer = 0;
   sim.debugForcedDuck = false;
+  if (eventsOut) pushSoundEvent(eventsOut, 'growl');
   updateHitbox(sim);
   return true;
 }
 
-/**
- * Step 1C: CAUGHT reaction when gap hits 0 -> plays caught once (~1.9 s) then caught-hold (pingpong).
- */
-export function enterCaught(sim: SimulationState, caughtClipReady = true): void {
+export function enterCaught(sim: SimulationState, caughtClipReady = true, eventsOut?: SimStepEvents): void {
   sim.gap = 0;
   sim.prevGap = 0;
   sim.state = 'CAUGHT';
@@ -831,6 +1030,9 @@ export function enterCaught(sim: SimulationState, caughtClipReady = true): void 
   sim.invulnTimer = 0;
   sim.slideInTimer = 0;
   sim.prevSlideInTimer = 0;
+  sim.chargeTimer = 0;
+  sim.magnetTimer = 0;
+  sim.slowMoTimer = 0;
   sim.debugForcedDuck = false;
   sim.cameraBobY = 0;
   sim.prevCameraBobY = 0;
@@ -848,6 +1050,10 @@ export function enterCaught(sim: SimulationState, caughtClipReady = true): void 
   sim.shakeAmp = CAUGHT_SHAKE_AMP_PX;
 
   spawnDustBurst(sim, getAnchorX(sim), getGroundY(sim));
+  if (eventsOut) {
+    eventsOut.vibrateMs = 110;
+    pushSoundEvent(eventsOut, 'caught');
+  }
   updateHitbox(sim);
 }
 
@@ -862,22 +1068,61 @@ function enterCaughtHold(sim: SimulationState, caughtHoldReady: boolean): void {
     sim.clipTime = 0;
     sim.frameIndex = 0;
   } else {
-    // Stay on last caught frame until caught-hold resolves
     sim.activeClip = 'caught';
     sim.frameIndex = sim.clips.caught.frames - 1;
   }
   updateHitbox(sim);
 }
 
-/**
- * Restart returns to RUN with gap = 1 and slides the bull in from the left in 0.5 s.
- */
-export function restartRun(sim: SimulationState): void {
+export function restartRun(
+  sim: SimulationState,
+  opts?: {
+    seed?: number;
+    speedMult?: number;
+    bearRegrowthMult?: number;
+    overheadFreqMult?: number;
+    coinShowWeight?: number;
+  },
+): void {
   sim.testBox.active = false;
+  resetObstacles(sim.obstacles, sim.director, opts?.seed, {
+    overheadFreqMult: opts?.overheadFreqMult,
+    coinShowWeight: opts?.coinShowWeight,
+  });
+  sim.locationSpeedMult = opts?.speedMult ?? sim.locationSpeedMult;
+  sim.bearRegrowthMult = opts?.bearRegrowthMult ?? sim.bearRegrowthMult;
+
+  for (let i = 0; i < sim.pickups.length; i++) sim.pickups[i].active = false;
+  for (let i = 0; i < sim.coinGroups.length; i++) sim.coinGroups[i].active = false;
+  for (let i = 0; i < sim.debrisPool.length; i++) sim.debrisPool[i].active = false;
+  for (let i = 0; i < sim.popupPool.length; i++) sim.popupPool[i].active = false;
+  for (let i = 0; i < sim.candlePool.length; i++) sim.candlePool[i].active = false;
+  for (let i = 0; i < sim.afterimages.length; i++) sim.afterimages[i].active = false;
+  sim.nextCoinGroupId = 1;
+
+  sim.distanceScore = 0;
+  sim.coins = 0;
+  sim.coinScore = 0;
+  sim.combo = 1;
+  sim.comboCoins = 0;
+  sim.comboTimer = 0;
+  sim.maxCombo = 1;
+  sim.closeCalls = 0;
+  sim.perfectArcs = 0;
+  sim.chargeMeter = 0;
+  sim.chargeTimer = 0;
+  sim.hasShield = false;
+  sim.magnetTimer = 0;
+  sim.slowMoTimer = 0;
+  sim.cameraZoom = 1;
+  sim.prevCameraZoom = 1;
+  sim.afterimageCooldown = 0;
+
   sim.shakeTimer = 0;
   sim.gap = 1.0;
   sim.prevGap = 1.0;
   sim.hitsLanded = 0;
+  sim.sinceLastHitSec = 5.0;
   sim.speedMultiplier = 1.0;
   sim.stumbleElapsed = 0;
   sim.stumbleClipStarted = false;
@@ -903,16 +1148,12 @@ export function restartRun(sim: SimulationState): void {
   sim.slideInTimer = RESTART_SLIDE_IN_SEC;
   sim.prevSlideInTimer = RESTART_SLIDE_IN_SEC;
 
-  for (let i = 0; i < sim.dustPool.length; i++) {
-    sim.dustPool[i].active = false;
-  }
+  for (let i = 0; i < sim.dustPool.length; i++) sim.dustPool[i].active = false;
   enterRun(sim, 0);
 }
 
 export function spawnTestBox(sim: SimulationState, kind: TestBoxHeight): void {
-  if (sim.state === 'CAUGHT' || sim.state === 'CAUGHT_HOLD') {
-    restartRun(sim);
-  }
+  if (sim.state === 'CAUGHT' || sim.state === 'CAUGHT_HOLD') restartRun(sim);
   sim.testBox.active = true;
   sim.testBox.kind = kind;
   recomputeTestBoxVertical(sim);
@@ -966,12 +1207,7 @@ export function updateHitbox(sim: SimulationState): void {
 }
 
 function rectsOverlap(a: Rect, b: TestBox): boolean {
-  return (
-    a.x < b.x + b.w &&
-    a.x + a.w > b.x &&
-    a.y < b.y + b.h &&
-    a.y + a.h > b.y
-  );
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
 export function computeCameraOffset(
@@ -1001,8 +1237,7 @@ export function computeBullSquash(
   let sy = 1;
 
   if (sim.state === 'DUCK') {
-    const t =
-      sim.prevDuckSquashTimer + (sim.duckSquashTimer - sim.prevDuckSquashTimer) * alpha;
+    const t = sim.prevDuckSquashTimer + (sim.duckSquashTimer - sim.prevDuckSquashTimer) * alpha;
     if (t > 0) {
       const k = t / DUCK_SQUASH_SEC;
       const eased = k * k;
@@ -1012,8 +1247,7 @@ export function computeBullSquash(
   }
 
   const st =
-    sim.prevStumbleSquashTimer +
-    (sim.stumbleSquashTimer - sim.prevStumbleSquashTimer) * alpha;
+    sim.prevStumbleSquashTimer + (sim.stumbleSquashTimer - sim.prevStumbleSquashTimer) * alpha;
   if (st > 0) {
     const k = st / STUMBLE_SQUASH_SEC;
     const eased = k * k;
@@ -1026,29 +1260,64 @@ export function computeBullSquash(
 }
 
 export function getWhiteFlashAlpha(sim: SimulationState, alpha: number): number {
-  const t =
-    sim.prevWhiteFlashTimer + (sim.whiteFlashTimer - sim.prevWhiteFlashTimer) * alpha;
+  const t = sim.prevWhiteFlashTimer + (sim.whiteFlashTimer - sim.prevWhiteFlashTimer) * alpha;
   if (t <= 0) return 0;
   return Math.min(1, t / STUMBLE_WHITE_FLASH_SEC);
 }
 
 export function getRedVignetteAlpha(sim: SimulationState, alpha: number): number {
-  const t =
-    sim.prevRedVignetteTimer + (sim.redVignetteTimer - sim.prevRedVignetteTimer) * alpha;
+  const t = sim.prevRedVignetteTimer + (sim.redVignetteTimer - sim.prevRedVignetteTimer) * alpha;
   if (t <= 0) return 0;
   const k = t / RED_VIGNETTE_SEC;
   return Math.min(1, k * 0.85);
 }
 
-/**
- * Returns true if the current active clip already contains the bear (hide separate bear-run sheet).
- */
 export function shouldHideSeparateBear(sim: SimulationState): boolean {
   const activeDef = sim.clips[sim.activeClip];
-  if (activeDef?.hasBear) {
-    return true;
-  }
+  if (activeDef?.hasBear) return true;
   return sim.state === 'CAUGHT' || sim.state === 'CAUGHT_HOLD';
+}
+
+function awardCoinValue(
+  sim: SimulationState,
+  value: number,
+  isGoldBar: boolean,
+  eventsOut: SimStepEvents,
+): void {
+  sim.coins += value;
+  sim.comboTimer = COMBO_WINDOW_SEC;
+  const prevCombo = sim.combo;
+  sim.comboCoins += value;
+  const nextCombo = Math.min(5, 1 + Math.floor(sim.comboCoins / 5));
+  if (nextCombo > sim.combo) {
+    sim.combo = nextCombo;
+    if (sim.combo > sim.maxCombo) sim.maxCombo = sim.combo;
+  }
+  sim.coinScore += value * sim.combo;
+
+  if (sim.chargeTimer <= 0) {
+    sim.chargeMeter = Math.min(CHARGE_MAX, sim.chargeMeter + value);
+  }
+
+  sim.gap = Math.min(1, sim.gap + (isGoldBar ? GOLD_BAR_GAP_GAIN : COIN_GAP_GAIN));
+  eventsOut.comboForSound = sim.combo;
+
+  if (isGoldBar) {
+    pushSoundEvent(eventsOut, 'goldBar');
+  } else if (sim.combo > prevCombo) {
+    pushSoundEvent(eventsOut, 'combo');
+  } else {
+    pushSoundEvent(eventsOut, 'coin');
+  }
+}
+
+function findCoinGroup(sim: SimulationState, groupId: number): CoinGroup | null {
+  if (groupId <= 0) return null;
+  for (let i = 0; i < sim.coinGroups.length; i++) {
+    const g = sim.coinGroups[i];
+    if (g.active && g.id === groupId) return g;
+  }
+  return null;
 }
 
 /**
@@ -1059,9 +1328,18 @@ export function stepSimulation(
   input: SimInput,
   clipReady: ClipReadyFlags,
   eventsOut: SimStepEvents,
-  dt: number = FIXED_DT,
+  rawDt: number = FIXED_DT,
 ): void {
   eventsOut.vibrateMs = 0;
+  eventsOut.soundCount = 0;
+  eventsOut.comboForSound = sim.combo;
+
+  // Brief slow-mo on Perfect Arc (0.25 s at 0.7x)
+  let dt = rawDt;
+  if (sim.slowMoTimer > 0) {
+    sim.slowMoTimer = Math.max(0, sim.slowMoTimer - rawDt);
+    dt = rawDt * SLOW_MO_SCALE;
+  }
 
   // Save previous values for interpolation
   sim.prevScrollDistance = sim.scrollDistance;
@@ -1073,47 +1351,50 @@ export function stepSimulation(
   sim.prevSlideInTimer = sim.slideInTimer;
   sim.prevGap = sim.gap;
   sim.prevCameraBobY = sim.cameraBobY;
+  sim.prevCameraZoom = sim.cameraZoom;
 
-  // Update shake, flash, squash, and vignette timers
+  // Smooth camera zoom (1.08x during Charge)
+  const targetZoom = sim.chargeTimer > 0 ? 1.08 : 1.0;
+  sim.cameraZoom += (targetZoom - sim.cameraZoom) * Math.min(1, dt * 8);
+
   if (sim.shakeTimer > 0) {
     sim.shakeTimer = Math.max(0, sim.shakeTimer - dt);
     sim.shakeSeed += dt * 60;
   }
-  if (sim.whiteFlashTimer > 0) {
-    sim.whiteFlashTimer = Math.max(0, sim.whiteFlashTimer - dt);
-  }
-  if (sim.stumbleSquashTimer > 0) {
-    sim.stumbleSquashTimer = Math.max(0, sim.stumbleSquashTimer - dt);
-  }
-  if (sim.redVignetteTimer > 0) {
-    sim.redVignetteTimer = Math.max(0, sim.redVignetteTimer - dt);
-  }
+  if (sim.whiteFlashTimer > 0) sim.whiteFlashTimer = Math.max(0, sim.whiteFlashTimer - dt);
+  if (sim.stumbleSquashTimer > 0) sim.stumbleSquashTimer = Math.max(0, sim.stumbleSquashTimer - dt);
+  if (sim.redVignetteTimer > 0) sim.redVignetteTimer = Math.max(0, sim.redVignetteTimer - dt);
 
-  // Handle 60 ms stumble hit-stop freeze on frame 0
+  // 60 ms stumble hit-stop freeze on frame 0
   if (sim.stumbleHitStopTimer > 0) {
     sim.stumbleHitStopTimer = Math.max(0, sim.stumbleHitStopTimer - dt);
     syncFrozenPrevPositions(sim);
     return;
   }
 
-  // Timers
-  if (sim.invulnTimer > 0) {
-    sim.invulnTimer = Math.max(0, sim.invulnTimer - dt);
-  }
-  if (sim.clawCooldownTimer > 0) {
-    sim.clawCooldownTimer = Math.max(0, sim.clawCooldownTimer - dt);
-  }
-  if (sim.nudgeTimer > 0) {
-    sim.nudgeTimer = Math.max(0, sim.nudgeTimer - dt);
-  }
-  if (sim.slideInTimer > 0) {
-    sim.slideInTimer = Math.max(0, sim.slideInTimer - dt);
-  }
-  if (sim.swipeSpeedDipTimer > 0) {
-    sim.swipeSpeedDipTimer = Math.max(0, sim.swipeSpeedDipTimer - dt);
+  if (sim.invulnTimer > 0) sim.invulnTimer = Math.max(0, sim.invulnTimer - dt);
+  if (sim.clawCooldownTimer > 0) sim.clawCooldownTimer = Math.max(0, sim.clawCooldownTimer - dt);
+  if (sim.nudgeTimer > 0) sim.nudgeTimer = Math.max(0, sim.nudgeTimer - dt);
+  if (sim.slideInTimer > 0) sim.slideInTimer = Math.max(0, sim.slideInTimer - dt);
+  if (sim.swipeSpeedDipTimer > 0) sim.swipeSpeedDipTimer = Math.max(0, sim.swipeSpeedDipTimer - dt);
+  if (sim.chargeTimer > 0) sim.chargeTimer = Math.max(0, sim.chargeTimer - dt);
+  if (sim.magnetTimer > 0) sim.magnetTimer = Math.max(0, sim.magnetTimer - dt);
+
+  // Combo decay window (1.2 s)
+  if (sim.comboTimer > 0) {
+    sim.comboTimer = Math.max(0, sim.comboTimer - dt);
+    if (sim.comboTimer === 0) {
+      sim.combo = 1;
+      sim.comboCoins = 0;
+    }
   }
 
-  // Compute speed multiplier from stumble + claw swipe dip
+  // Trigger Charge when full and requested
+  if (input.chargePressed) {
+    triggerCharge(sim, eventsOut);
+  }
+
+  // Speed multiplier from stumble + claw swipe + Charge + pace + location
   let stumbleMult = 1.0;
   if (sim.stumbleHoldTimer > 0) {
     sim.stumbleHoldTimer = Math.max(0, sim.stumbleHoldTimer - dt);
@@ -1125,41 +1406,54 @@ export function stepSimulation(
     stumbleMult = STUMBLE_SPEED_MULT + (1 - STUMBLE_SPEED_MULT) * eased;
   }
   const swipeMult = sim.swipeSpeedDipTimer > 0 ? CLAW_SPEED_MULT : 1.0;
-  sim.speedMultiplier = Math.min(stumbleMult, swipeMult);
+  const chargeMult = sim.chargeTimer > 0 ? CHARGE_SPEED_MULT : 1.0;
+  sim.speedMultiplier =
+    Math.min(stumbleMult, swipeMult) * sim.pace * chargeMult * sim.locationSpeedMult;
 
-  // Advance bear-run chase clip & clean-running gap recovery
   const inPlayState =
     sim.state === 'RUN' ||
     sim.state === 'JUMP' ||
     sim.state === 'DUCK' ||
     sim.state === 'STUMBLE' ||
     sim.state === 'SWIPE';
+
   if (inPlayState) {
     const bearRunClip = sim.clips['bear-run'];
     sim.bearRunClipTime += dt;
-    sim.bearRunFrameIndex =
-      Math.floor(sim.bearRunClipTime * bearRunClip.fps) % bearRunClip.frames;
+    sim.bearRunFrameIndex = Math.floor(sim.bearRunClipTime * bearRunClip.fps) % bearRunClip.frames;
+    sim.sinceLastHitSec += dt;
 
+    // Passive gap recovery after 3.0 s without a hit (+0.05/s * bearRegrowthMult)
     if (
       (sim.state === 'RUN' || sim.state === 'JUMP' || sim.state === 'DUCK') &&
+      sim.sinceLastHitSec >= GAP_RECOVERY_DELAY_SEC &&
       sim.stumbleHoldTimer <= 0 &&
       sim.swipeSpeedDipTimer <= 0 &&
-      sim.gap < 1.0
+      sim.gap < 1.0 &&
+      !(
+        sim.gap <= CLAW_TRIGGER_GAP &&
+        sim.gap > 0 &&
+        sim.clawCooldownTimer <= 0 &&
+        sim.invulnTimer <= 0 &&
+        sim.chargeTimer <= 0
+      )
     ) {
-      sim.gap = Math.min(1.0, sim.gap + GAP_RECOVERY_PER_SEC * dt);
+      sim.gap = Math.min(1.0, sim.gap + GAP_RECOVERY_PER_SEC * sim.bearRegrowthMult * dt);
     }
   }
 
-  // Check Step 1C CLAWS rule: gap <= 0.30, not invulnerable, no claw event in last 4 s
+  // Claw swipe rule (disabled during Charge)
   if (
     (sim.state === 'RUN' || sim.state === 'JUMP' || sim.state === 'DUCK') &&
+    sim.chargeTimer <= 0 &&
     sim.gap <= CLAW_TRIGGER_GAP &&
     sim.gap > 0 &&
     sim.invulnTimer <= 0 &&
     sim.clawCooldownTimer <= 0 &&
-    clipReady.swipe
+    clipReady.swipe &&
+    sim.bearRunFrameIndex === (sim.clips['bear-run'].swipeStart?.bearFrame ?? sim.bearRunFrameIndex)
   ) {
-    triggerSwipe(sim, true);
+    triggerSwipe(sim, true, eventsOut);
   }
 
   // State machine
@@ -1175,18 +1469,16 @@ export function stepSimulation(
       if (input.restartPressed) {
         restartRun(sim);
       } else if (input.jumpPressed) {
-        enterJump(sim);
+        if (enterJump(sim)) pushSoundEvent(eventsOut, 'jump');
       } else if (input.duckHeld) {
-        enterDuck(sim, false);
+        if (enterDuck(sim, false)) pushSoundEvent(eventsOut, 'duck');
       } else {
         const clip = sim.clips.run;
         sim.clipTime += dt * sim.speedMultiplier;
         sim.frameIndex = Math.floor(sim.clipTime * clip.fps) % clip.frames;
-
         checkHoofStrike(sim, clip, sim.runMaxBottomWorld);
-
         const stridePhase = ((sim.clipTime * clip.fps) / clip.frames) * Math.PI * 4;
-        sim.cameraBobY = Math.sin(stridePhase) * CAMERA_BOB_AMP_PX * sim.speedMultiplier;
+        sim.cameraBobY = Math.sin(stridePhase) * CAMERA_BOB_AMP_PX * Math.min(1.2, sim.speedMultiplier);
       }
       break;
     }
@@ -1206,7 +1498,7 @@ export function stepSimulation(
       }
       const clip = sim.clips.jump;
       const effectiveFps = clip.fps * sim.config.jumpRate;
-      sim.clipTime += dt;
+      sim.clipTime += dt * Math.max(0.45, Math.min(1.08, sim.speedMultiplier));
       const idx = Math.floor(sim.clipTime * effectiveFps);
       if (idx >= clip.frames) {
         if (input.duckHeld) {
@@ -1233,11 +1525,9 @@ export function stepSimulation(
         restartRun(sim);
         break;
       }
-      if (sim.duckSquashTimer > 0) {
-        sim.duckSquashTimer = Math.max(0, sim.duckSquashTimer - dt);
-      }
+      if (sim.duckSquashTimer > 0) sim.duckSquashTimer = Math.max(0, sim.duckSquashTimer - dt);
       if (input.jumpPressed) {
-        enterJump(sim);
+        if (enterJump(sim)) pushSoundEvent(eventsOut, 'jump');
       } else if (!input.duckHeld && !sim.debugForcedDuck) {
         enterRun(sim, 0);
       } else {
@@ -1261,10 +1551,7 @@ export function stepSimulation(
         restartRun(sim);
         break;
       }
-
       sim.stumbleElapsed += dt;
-
-      // If stumble bitmap becomes ready mid-stumble, switch into it immediately
       if (!sim.stumbleClipStarted && clipReady.stumble) {
         sim.stumbleClipStarted = true;
         sim.activeClip = 'stumble';
@@ -1272,29 +1559,24 @@ export function stepSimulation(
         sim.frameIndex = 0;
         sim.wasAboveStrike = true;
       }
-
       if (sim.stumbleClipStarted) {
         const stumbleClip = sim.clips.stumble;
-        const fpsOverride = stumbleClip.frames / STUMBLE_DURATION_SEC; // stretched to ~1.3 s
+        const fpsOverride = stumbleClip.frames / STUMBLE_DURATION_SEC;
         sim.clipTime += dt;
         const idx = Math.floor(sim.clipTime * fpsOverride);
         if (idx >= stumbleClip.frames) {
-          const nextFrame = stumbleClip.next?.frame ?? 0;
-          enterRun(sim, nextFrame);
+          enterRun(sim, stumbleClip.next?.frame ?? 0);
         } else {
           sim.frameIndex = idx;
           checkHoofStrike(sim, stumbleClip, sim.stumbleMaxBottomWorld);
         }
       } else {
-        // Fallback while stumble sheet is not loaded/present: keep drawing run cleanly
         const runClip = sim.clips.run;
         sim.activeClip = 'run';
         sim.clipTime += dt * sim.speedMultiplier;
         sim.frameIndex = Math.floor(sim.clipTime * runClip.fps) % runClip.frames;
         checkHoofStrike(sim, runClip, sim.runMaxBottomWorld);
-        if (sim.stumbleElapsed >= STUMBLE_DURATION_SEC) {
-          enterRun(sim, 0);
-        }
+        if (sim.stumbleElapsed >= STUMBLE_DURATION_SEC) enterRun(sim, 0);
       }
       break;
     }
@@ -1312,7 +1594,6 @@ export function stepSimulation(
         restartRun(sim);
         break;
       }
-
       const swipeClip = sim.clips.swipe;
       sim.clipTime += dt;
       const idx = Math.floor(sim.clipTime * swipeClip.fps);
@@ -1320,6 +1601,7 @@ export function stepSimulation(
       if (!sim.swipeImpactFired && idx >= CLAW_IMPACT_FRAME) {
         sim.swipeImpactFired = true;
         eventsOut.vibrateMs = 80;
+        pushSoundEvent(eventsOut, 'hit');
         sim.shakeTimer = CLAW_SHAKE_SEC;
         sim.shakeDuration = CLAW_SHAKE_SEC;
         sim.shakeAmp = CLAW_SHAKE_AMP_PX;
@@ -1327,11 +1609,13 @@ export function stepSimulation(
         sim.prevRedVignetteTimer = RED_VIGNETTE_SEC;
         sim.gap = Math.max(0, sim.gap - CLAW_GAP_COST);
         sim.swipeSpeedDipTimer = CLAW_SPEED_DIP_SEC;
+        sim.sinceLastHitSec = 0;
+        spawnDustBurst(sim, getBullAnchorX(sim, 1) - 18 * getDrawScale(sim), getGroundY(sim));
       }
 
       if (idx >= swipeClip.frames) {
         if (sim.gap <= 0.0001) {
-          enterCaught(sim, clipReady.caught);
+          enterCaught(sim, clipReady.caught, eventsOut);
         } else {
           enterRun(sim, 0);
         }
@@ -1347,27 +1631,22 @@ export function stepSimulation(
         restartRun(sim);
         break;
       }
-
-      // Ease street scroll to 0 over 0.4 s
       sim.caughtScrollTimer = Math.min(CAUGHT_SCROLL_EASE_SEC, sim.caughtScrollTimer + dt);
       const easeFrac = sim.caughtScrollTimer / CAUGHT_SCROLL_EASE_SEC;
       const inv = 1 - easeFrac;
       sim.scrollSpeed = sim.caughtStartSpeed * inv * inv;
 
-      // If caught clip resolves mid-wait, start it immediately
       if (!sim.caughtClipStarted && clipReady.caught) {
         sim.caughtClipStarted = true;
         sim.activeClip = 'caught';
         sim.clipTime = 0;
         sim.frameIndex = 0;
       }
-
       if (sim.caughtHitStopTimer > 0) {
         sim.caughtHitStopTimer = Math.max(0, sim.caughtHitStopTimer - dt);
         sim.frameIndex = 0;
         break;
       }
-
       if (sim.caughtClipStarted) {
         const caughtClip = sim.clips.caught;
         sim.clipTime += dt;
@@ -1378,7 +1657,6 @@ export function stepSimulation(
           sim.frameIndex = idx;
         }
       } else {
-        // Keep drawing run gently until caught bitmap is ready
         const runClip = sim.clips.run;
         sim.clipTime += dt * 0.5;
         sim.frameIndex = Math.floor(sim.clipTime * runClip.fps) % runClip.frames;
@@ -1395,13 +1673,6 @@ export function stepSimulation(
         restartRun(sim);
         break;
       }
-
-      // Tap after 0.6 s restarts instantly
-      if (input.jumpPressed && sim.caughtHoldElapsed >= CAUGHT_RESTART_TAP_DELAY_SEC) {
-        restartRun(sim);
-        break;
-      }
-
       if (clipReady.caughtHold) {
         const holdClip = sim.clips['caught-hold'];
         if (sim.activeClip !== 'caught-hold') {
@@ -1417,8 +1688,43 @@ export function stepSimulation(
     }
   }
 
-  // Advance street scroll
-  sim.scrollDistance += sim.scrollSpeed * dt;
+  // Advance street scroll & distance score (during active run)
+  const worldScale = getDrawScale(sim);
+  const yGround = getGroundY(sim);
+  const scrollStep = sim.scrollSpeed * dt;
+  sim.scrollDistance += scrollStep;
+  if (sim.director.enabled && inPlayState) {
+    sim.distanceScore += scrollStep / Math.max(1, worldScale * 22);
+  }
+
+  // Update Charge afterimages
+  if (sim.chargeTimer > 0 && (sim.state === 'RUN' || sim.state === 'JUMP' || sim.state === 'DUCK')) {
+    sim.afterimageCooldown -= dt;
+    if (sim.afterimageCooldown <= 0) {
+      sim.afterimageCooldown = 0.055;
+      let slot = sim.afterimages[0];
+      for (let i = 0; i < sim.afterimages.length; i++) {
+        if (!sim.afterimages[i].active) {
+          slot = sim.afterimages[i];
+          break;
+        }
+        if (sim.afterimages[i].age > slot.age) slot = sim.afterimages[i];
+      }
+      slot.active = true;
+      slot.clip = sim.activeClip === 'jump' ? 'jump' : sim.activeClip === 'duck' ? 'duck' : 'run';
+      slot.frame = sim.frameIndex;
+      slot.x = getBullAnchorX(sim, 1);
+      slot.age = 0;
+      slot.maxAge = 0.22;
+    }
+  }
+  for (let i = 0; i < sim.afterimages.length; i++) {
+    const a = sim.afterimages[i];
+    if (!a.active) continue;
+    a.age += dt;
+    a.x -= sim.scrollSpeed * 0.45 * dt;
+    if (a.age >= a.maxAge) a.active = false;
+  }
 
   // Update speed streaks
   for (let i = 0; i < sim.speedStreaks.length; i++) {
@@ -1431,9 +1737,7 @@ export function stepSimulation(
     }
   }
 
-  // Update pooled dust particles
-  const worldScale = getDrawScale(sim);
-  const yGround = getGroundY(sim);
+  // Update dust particles
   const gravity = 820 * worldScale;
   for (let i = 0; i < sim.dustPool.length; i++) {
     const p = sim.dustPool[i];
@@ -1446,9 +1750,14 @@ export function stepSimulation(
       continue;
     }
     if (p.kind === 'hoof') {
-      p.x += (p.vx - sim.scrollSpeed) * dt;
+      p.x += (p.vx - sim.scrollSpeed * 0.85) * dt;
       p.y += p.vy * dt;
-      p.vy *= 0.94;
+      p.vy *= 0.93;
+    } else if (p.kind === 'burst') {
+      p.x += (p.vx - sim.scrollSpeed * 0.35) * dt;
+      p.y += p.vy * dt;
+      p.vy += gravity * 0.25 * dt;
+      p.vx *= 0.96;
     } else {
       p.vy += gravity * dt;
       p.x += p.vx * dt;
@@ -1461,41 +1770,283 @@ export function stepSimulation(
     }
   }
 
+  // Update debris pieces
+  for (let i = 0; i < sim.debrisPool.length; i++) {
+    const d = sim.debrisPool[i];
+    if (!d.active) continue;
+    d.prevX = d.x;
+    d.prevY = d.y;
+    d.age += dt;
+    if (d.age >= d.maxAge) {
+      d.active = false;
+      continue;
+    }
+    d.vy += gravity * 1.15 * dt;
+    d.x += d.vx * dt;
+    d.y += d.vy * dt;
+    d.rot += d.vrot * dt;
+  }
+
+  // Update green candle particles
+  for (let i = 0; i < sim.candlePool.length; i++) {
+    const c = sim.candlePool[i];
+    if (!c.active) continue;
+    c.prevX = c.x;
+    c.prevY = c.y;
+    c.age += dt;
+    if (c.age >= c.maxAge) {
+      c.active = false;
+      continue;
+    }
+    c.x -= sim.scrollSpeed * 0.5 * dt;
+    c.y += c.vy * dt;
+  }
+
+  // Update floating popups
+  for (let i = 0; i < sim.popupPool.length; i++) {
+    const pop = sim.popupPool[i];
+    if (!pop.active) continue;
+    pop.prevY = pop.y;
+    pop.age += dt;
+    pop.y -= 52 * worldScale * dt;
+    if (pop.age >= pop.maxAge) pop.active = false;
+  }
+
   // Update hitbox
   updateHitbox(sim);
 
-  // Move test box and check collision
+  // Move test box & check collision
   if (sim.testBox.active) {
     sim.testBox.prevX = sim.testBox.x;
     sim.testBox.x -= sim.scrollSpeed * dt;
     recomputeTestBoxVertical(sim);
 
     if (
-      (sim.state === 'RUN' ||
-        sim.state === 'JUMP' ||
-        sim.state === 'DUCK' ||
-        sim.state === 'SWIPE') &&
+      (sim.state === 'RUN' || sim.state === 'JUMP' || sim.state === 'DUCK' || sim.state === 'SWIPE') &&
       sim.invulnTimer <= 0 &&
       rectsOverlap(sim.hitbox, sim.testBox)
     ) {
-      triggerStumble(sim, clipReady.stumble, false, clipReady.caught);
+      triggerStumble(sim, clipReady.stumble, false, clipReady.caught, eventsOut);
     } else if (sim.testBox.x + sim.testBox.w < -40) {
       sim.testBox.active = false;
+    }
+  }
+
+  // Pattern Director: spawn obstacles, coins, Gold Bars, Shield/Magnet
+  const playing =
+    sim.state === 'RUN' || sim.state === 'JUMP' || sim.state === 'DUCK' || sim.state === 'SWIPE';
+  if (playing) {
+    spawnIfDue(
+      sim.obstacles,
+      sim.director,
+      {
+        ws: worldScale,
+        groundY: yGround,
+        viewportW: sim.viewportW,
+        scrollSpeed: sim.scrollSpeed,
+        runBodyH: clipWorldH(sim.clips.run) * HITBOX_RUN_HEIGHT_FRAC * worldScale,
+        pickups: sim.pickupSpawner,
+      },
+      dt,
+    );
+  }
+
+  // Move pickups + Magnet pull + pickup collection
+  const hb = sim.hitbox;
+  const bullCx = hb.x + hb.w * 0.5;
+  const bullCy = hb.y + hb.h * 0.5;
+  const magnetR = MAGNET_RADIUS_WORLD * worldScale;
+  const pickupPad = 14 * worldScale;
+
+  for (let i = 0; i < sim.pickups.length; i++) {
+    const p = sim.pickups[i];
+    if (!p.active) continue;
+    p.prevX = p.x;
+    p.prevY = p.y;
+    p.phase += dt * 6.5;
+
+    // Magnet pulls coins & Gold Bars within radius
+    if (sim.magnetTimer > 0 && (p.kind === 'coin' || p.kind === 'goldBar') && playing) {
+      const dx = bullCx - p.x;
+      const dy = bullCy - p.y;
+      const distSq = dx * dx + dy * dy;
+      if (p.magnetized || distSq < magnetR * magnetR) {
+        p.magnetized = true;
+        const dist = Math.max(1, Math.sqrt(distSq));
+        const pullSpeed = (sim.scrollSpeed * 1.4 + 420 * worldScale);
+        p.x += (dx / dist) * pullSpeed * dt;
+        p.y += (dy / dist) * pullSpeed * dt;
+      } else {
+        p.x -= sim.scrollSpeed * dt;
+      }
+    } else {
+      p.x -= sim.scrollSpeed * dt;
+    }
+
+    // Check collection overlap with bull hitbox
+    if (playing) {
+      const r = p.radius + pickupPad;
+      if (
+        p.x + r > hb.x &&
+        p.x - r < hb.x + hb.w &&
+        p.y + r > hb.y &&
+        p.y - r < hb.y + hb.h
+      ) {
+        p.active = false;
+        if (p.kind === 'coin') {
+          awardCoinValue(sim, 1, false, eventsOut);
+          if (p.groupId > 0) {
+            const grp = findCoinGroup(sim, p.groupId);
+            if (grp && !grp.resolved) {
+              grp.collected++;
+              if (grp.collected >= grp.total && grp.missed === 0) {
+                grp.resolved = true;
+                grp.active = false;
+                sim.perfectArcs++;
+                sim.slowMoTimer = SLOW_MO_DURATION_SEC;
+                spawnPopup(sim.popupPool, bullCx, hb.y - 12 * worldScale, 'PERFECT!', '+100', '#2FD27A');
+                pushSoundEvent(eventsOut, 'perfectArc');
+              }
+            }
+          }
+        } else if (p.kind === 'goldBar') {
+          awardCoinValue(sim, 10, true, eventsOut);
+          spawnPopup(sim.popupPool, bullCx, hb.y - 16 * worldScale, 'GOLD BAR!', '+10 COINS', '#F2B24A');
+        } else if (p.kind === 'shield') {
+          sim.hasShield = true;
+          spawnPopup(sim.popupPool, bullCx, hb.y - 16 * worldScale, 'SHIELD!', 'ABSORBS 1 HIT', '#F2B24A');
+          pushSoundEvent(eventsOut, 'pickup');
+        } else if (p.kind === 'magnet') {
+          sim.magnetTimer = MAGNET_DURATION_SEC;
+          spawnPopup(sim.popupPool, bullCx, hb.y - 16 * worldScale, 'MAGNET!', '8S COIN PULL', '#2FD27A');
+          pushSoundEvent(eventsOut, 'pickup');
+        }
+        continue;
+      }
+    }
+
+    // Off-screen left -> missed
+    if (p.x < -80 * Math.max(0.4, worldScale)) {
+      if (p.kind === 'coin' && p.groupId > 0) {
+        const grp = findCoinGroup(sim, p.groupId);
+        if (grp) {
+          grp.missed++;
+          if (grp.collected + grp.missed >= grp.total) {
+            grp.resolved = true;
+            grp.active = false;
+          }
+        }
+      }
+      p.active = false;
+    }
+  }
+
+  // Move obstacles, track close calls, and resolve collisions (Charge > Shield > Stumble)
+  moveObstacles(sim.obstacles, dt, sim.scrollSpeed, worldScale);
+  const closeCallMaxPx = 28 * worldScale;
+
+  if (playing) {
+    for (let i = 0; i < sim.obstacles.length; i++) {
+      const o = sim.obstacles[i];
+      if (!o.active || o.hit) continue;
+      const r = obstacleRect(o, worldScale, sim.obstacleRect);
+
+      const overlaps =
+        hb.x < r.x + r.w && hb.x + hb.w > r.x && hb.y < r.y + r.h && hb.y + hb.h > r.y;
+
+      if (overlaps) {
+        if (sim.chargeTimer > 0) {
+          // Charge smashes every obstacle into flying debris with zero damage/combo loss!
+          o.hit = true;
+          o.active = false;
+          spawnDebrisBurst(sim.debrisPool, r.x + r.w * 0.5, r.y + r.h * 0.5, debrisColors(o.kind), worldScale, () =>
+            nextRand(sim),
+          );
+          sim.shakeTimer = 0.1;
+          sim.shakeDuration = 0.1;
+          sim.shakeAmp = 5;
+          spawnPopup(sim.popupPool, r.x + r.w * 0.5, r.y - 10 * worldScale, 'SMASH!', '', '#F2B24A');
+          pushSoundEvent(eventsOut, 'smash');
+          eventsOut.vibrateMs = 35;
+          continue;
+        }
+
+        if (sim.invulnTimer > 0) continue;
+
+        if (sim.hasShield) {
+          // Shield absorbs 1 hit cleanly, no gap loss, no combo loss!
+          sim.hasShield = false;
+          sim.invulnTimer = 0.65;
+          o.hit = true;
+          o.active = false;
+          spawnDebrisBurst(sim.debrisPool, r.x + r.w * 0.5, r.y + r.h * 0.5, debrisColors(o.kind), worldScale, () =>
+            nextRand(sim),
+          );
+          sim.shakeTimer = 0.12;
+          sim.shakeDuration = 0.12;
+          sim.shakeAmp = 5;
+          spawnPopup(sim.popupPool, bullCx, hb.y - 14 * worldScale, 'SHIELDED!', 'NO DAMAGE', '#F2B24A');
+          pushSoundEvent(eventsOut, 'shieldBreak');
+          eventsOut.vibrateMs = 45;
+          break;
+        }
+
+        // Normal hit -> stumble
+        o.hit = true;
+        o.active = false;
+        spawnDebrisBurst(sim.debrisPool, r.x + r.w * 0.5, r.y + r.h * 0.5, debrisColors(o.kind), worldScale, () =>
+          nextRand(sim),
+        );
+        spawnDustBurst(sim, r.x + r.w * 0.5, r.y + r.h);
+        triggerStumble(sim, clipReady.stumble, false, clipReady.caught, eventsOut);
+        break;
+      }
+
+      // Track vertical clearance while horizontally passing the bull for Close Call (+25)
+      if (!o.cleared) {
+        const horizOverlap = hb.x < r.x + r.w && hb.x + hb.w > r.x;
+        if (horizOverlap) {
+          let vertGap = Infinity;
+          if (hb.y + hb.h <= r.y) {
+            vertGap = r.y - (hb.y + hb.h); // jumped right over
+          } else if (r.y + r.h <= hb.y) {
+            vertGap = hb.y - (r.y + r.h); // ducked right under
+          }
+          if (vertGap >= 0 && vertGap < o.minClearance) {
+            o.minClearance = vertGap;
+          }
+        } else if (r.x + r.w < hb.x) {
+          o.cleared = true;
+          if (o.minClearance <= closeCallMaxPx && sim.chargeTimer <= 0) {
+            sim.closeCalls++;
+            spawnPopup(sim.popupPool, bullCx, hb.y - 14 * worldScale, 'CLOSE!', '+25', '#F2B24A');
+            pushSoundEvent(eventsOut, 'closeCall');
+          }
+        }
+      }
     }
   }
 }
 
 function syncFrozenPrevPositions(sim: SimulationState): void {
-  for (let i = 0; i < sim.speedStreaks.length; i++) {
-    sim.speedStreaks[i].prevX = sim.speedStreaks[i].x;
-  }
-  if (sim.testBox.active) {
-    sim.testBox.prevX = sim.testBox.x;
+  for (let i = 0; i < sim.speedStreaks.length; i++) sim.speedStreaks[i].prevX = sim.speedStreaks[i].x;
+  if (sim.testBox.active) sim.testBox.prevX = sim.testBox.x;
+  for (let i = 0; i < sim.obstacles.length; i++) sim.obstacles[i].prevX = sim.obstacles[i].x;
+  for (let i = 0; i < sim.pickups.length; i++) {
+    if (!sim.pickups[i].active) continue;
+    sim.pickups[i].prevX = sim.pickups[i].x;
+    sim.pickups[i].prevY = sim.pickups[i].y;
   }
   for (let i = 0; i < sim.dustPool.length; i++) {
     const p = sim.dustPool[i];
     if (!p.active) continue;
     p.prevX = p.x;
     p.prevY = p.y;
+  }
+  for (let i = 0; i < sim.debrisPool.length; i++) {
+    const d = sim.debrisPool[i];
+    if (!d.active) continue;
+    d.prevX = d.x;
+    d.prevY = d.y;
   }
 }
