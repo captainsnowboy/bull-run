@@ -54,7 +54,7 @@ export function lowerTier(t: AssetTier): AssetTier | null {
 }
 
 /**
- * Tier rule: smallest tier whose run sheet is >= 0.9 x the device pixels the bull needs.
+ * Tier rule: smallest tier whose run sheet is >= 1.25 x the device pixels the bull needs (always downscale = sharp).
  * fhd needs deviceMemory >= 6 (or unknown, e.g. iOS Safari); hd needs >= 3; else sd.
  * `maxTier` caps the choice after a failed performance gate.
  */
@@ -73,7 +73,7 @@ export function chooseDesiredTier(
 
   let pick: AssetTier = 'fhd';
   for (let i = TIER_ORDER.length - 1; i >= 0; i--) {
-    if (TIER_RUN_FW[TIER_ORDER[i]] >= 0.9 * wantPx) {
+    if (TIER_RUN_FW[TIER_ORDER[i]] >= 1.25 * wantPx) {
       pick = TIER_ORDER[i];
       break;
     }

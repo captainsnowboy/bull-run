@@ -59,7 +59,7 @@ export const DEFAULT_SIM_CONFIG: SimConfig = {
   bullHFrac: 0.185,
   yGroundFrac: 0.645,
   jumpRate: 1.4,
-  bearScale: 1.0,
+  bearScale: 1.7,
   baseScrollSpeedPx: 1280,
   hitGapCost: 0.3,
 };
@@ -156,9 +156,9 @@ const CAMERA_BOB_AMP_PX = 2;
 const HOOF_STRIKE_THRESHOLD_WORLD = 3;
 
 // Bull framing bounds (V3 distant 3D street camera)
-const BULL_MAX_W_FRAC = 0.44;
-const PORTRAIT_ANCHOR_X_FRAC = 0.29;
-const LANDSCAPE_ANCHOR_X_FRAC = 0.25;
+const BULL_MAX_W_FRAC = 0.335; // bull is ~1/3 of the screen width: leaves room for the bigger bear, buildings and obstacles
+const PORTRAIT_ANCHOR_X_FRAC = 0.25; // bull sits further left = longer runway to see obstacles coming
+const LANDSCAPE_ANCHOR_X_FRAC = 0.22;
 
 // Hitbox & test-box proportions
 const HITBOX_WIDTH_FRAC = 0.55;
@@ -423,7 +423,9 @@ export function getBearChaseX(sim: SimulationState, alpha = 1): number {
   const interpGap = sim.prevGap + (sim.gap - sim.prevGap) * alpha;
   const swipeOff = (sim.clips['bear-run'].swipeStart?.bearOffsetX_worldUnits ?? -188) * ws;
   const extra = Math.max(0, interpGap - CLAW_TRIGGER_GAP);
-  return bullAnchorX + swipeOff - extra * bullWidthPx * 1.5;
+  // A bigger bear grows around its centre, so shift it back to keep its front edge where the 1x bear's was
+  const growShift = 0.34 * clipWorldW(sim.clips['bear-run']) * ws * Math.max(0, sim.config.bearScale - 1);
+  return bullAnchorX + swipeOff - extra * bullWidthPx * 1.5 - growShift;
 }
 
 export function getBearWorldScale(sim: SimulationState): number {

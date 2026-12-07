@@ -2,7 +2,7 @@
 
 Branch `main`. Never touch `public/assets/game3d/` or `public/assets/aistudio/`. Public repo: no secrets. Keep 55+ FPS.
 LOOK AT: `docs/reference/PROJECTION-guide-3q-view.png` (the projection rule, MOST IMPORTANT), `docs/reference/TARGET-3d-camera-and-hurdle-obstacle.jpg`, `street-3d-layout-1..3.png`.
-Keep as they are now: the original buildings, the road/near-sidewalk layout, UI, pace curve, jump timing, no human runners, stumble clip, text. Only change what this brief says.
+Keep as they are now: the current buildings, the road/near-sidewalk layout, UI, pace curve, jump timing, no human runners, stumble clip, text. Only change what this brief says.
 
 ## The owner's pain (read this twice)
 Right now every prop is drawn FLAT, as a 2D side picture: the WALL ST sign is a flat plate, crates are a front rectangle with a sliver of side. Nothing feels like it is in the street. The player should feel they are RIDING the bull down a real street and that objects are real things standing ON the road, turned to face the rider, with volume (front, top, side). Not everything should face the camera as a flat billboard.
@@ -26,8 +26,16 @@ Write a small helper (e.g. `drawBox`, `drawCylinder`, `drawSkewQuad` in a new `s
 - Near-sidewalk foreground props (lamp pole, bollards, sign poles) are drawn IN FRONT of the bull at ~1.2x speed, using the same projection, so they sweep across it.
 - Far sidewalk: doors recessed with a visible reveal, awnings with underside and a side face, shop windows with a frame depth, stoop steps with a top face and a front face.
 
-## 4. Camera a bit closer (not too close)
-Raise `bullHFrac` from 0.185 to about 0.235 (bull body ~22-24% of the portrait screen height; check width cap `BULL_MAX_W_FRAC` so it still fits at 320px). The lane band must grow with it (roughly 11-12% of the height, so props have room to show depth), near sidewalk stays about 13%. Obstacles and props scale with the bull. Keep the bull's ground line in the middle of the lane. Re-check HUD, controls and that the bull is never covered by UI. Landscape: same proportions, shorter.
+## 4. Camera, bull/bear size, buildings, obstacle visibility — ALREADY DONE by Claude (do NOT undo)
+Reference: the owner's screen recording (road thin and low, huge buildings, minimal street dressing). Already in `main`:
+- Bull is ~1/3 of the screen width (`BULL_MAX_W_FRAC` 0.335); the chase bear is drawn 1.7x (`bearScale`) so it looms; it cross-fades into the baked swipe/caught clips.
+- Bull anchor X is 0.25 (portrait) for a longer runway; thin road (~7% height), far sidewalk ~3%, near sidewalk ~12.4%.
+- Near buildings are 3 huge detailed facades per tile (bricks, ashlar stone, dentil cornices, lintels, sills, blinds, AC units, flower boxes, wall lamps, drain pipes) via `paintStreetNear` + `finishFacade`, painted at 1.32x scale. Dust environment buildings are taller too.
+- Street dressing is minimal: per tile ONE far lamp, ONE far sign, a hydrant and a newsbox; only LOW props (bollard, hydrant) pass in front of the bull. Do not add tall foreground poles/lamps (they covered the bull).
+- Cinematic film layer (`drawCinematic`): grade + light shafts + vignette, one drawImage.
+- Obstacles: ground hurdles are drawn 1.22x larger than their hitbox, sit on a bright floor decal, and use saturated hazard colours (orange/white jersey, yellow crates, red/white barricade, red trap) so they never blend with road/sidewalk on any palette.
+- Sprite sharpness: tier choice now requires the sheet to be >= 1.25x the needed device pixels, and canvas smoothing quality is 'high'.
+Only adjust these if something is clearly broken; keep the look.
 
 ## 5. Remove the ring
 The cream ring around the bull is already removed; do not add any ring/halo around the bull. Shield/magnet/charge effects may only appear while those power-ups are active.

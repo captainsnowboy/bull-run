@@ -69,18 +69,18 @@ export function computeVerticalBands(w: number, h: number, yGround: number): Ver
   const isLandscape = w >= h;
   const roadH = isLandscape
     ? Math.max(32, Math.min(70, Math.round(h * 0.092)))
-    : Math.max(44, Math.min(82, Math.round(h * 0.082)));
+    : Math.max(42, Math.min(78, Math.round(h * 0.07)));
   const roadTop = Math.round(yGround - roadH * 0.52);
   const roadBottom = roadTop + roadH;
 
   const farSidewalkH = isLandscape
     ? Math.max(13, Math.min(26, Math.round(h * 0.036)))
-    : Math.max(17, Math.min(30, Math.round(h * 0.032)));
+    : Math.max(16, Math.min(28, Math.round(h * 0.03)));
   const farSidewalkTop = Math.max(20, roadTop - farSidewalkH);
 
   const nearSidewalkH = isLandscape
     ? Math.max(42, Math.min(104, Math.round(h * 0.132)))
-    : Math.max(66, Math.min(128, Math.round(h * 0.138)));
+    : Math.max(60, Math.min(118, Math.round(h * 0.124)));
   const nearSidewalkBottom = Math.min(h, roadBottom + nearSidewalkH);
 
   return {
@@ -633,35 +633,108 @@ function drawInkWindowGrid(
     for (let k = 0; k < cols; k++) {
       const wx = x + padX + k * (winW + gapX);
       const isLit = rand() < p.litProb;
+      const dress = rand(); // what dresses this window: blind / curtain / AC unit / plant box / nothing
 
-      // Window frame recess
-      c.fillStyle = isLit ? p.winLit : p.winOff;
+      // Stone lintel + soft shadow on the wall above the window
+      if (sill) {
+        c.fillStyle = 'rgba(14,13,12,0.16)';
+        c.fillRect(wx - 4, wy - 7, winW + 8, 9);
+        c.fillStyle = p.trimLight;
+        c.fillRect(wx - 4, wy - 8, winW + 8, 7);
+        c.lineWidth = 1.8;
+        c.strokeStyle = INK;
+        c.strokeRect(wx - 4, wy - 8, winW + 8, 7);
+        // keystone
+        c.fillStyle = p.limeSide;
+        c.fillRect(wx + winW / 2 - 3, wy - 8, 6, 7);
+        c.strokeRect(wx + winW / 2 - 3, wy - 8, 6, 7);
+      }
+
+      // Glass: lit = warm interior glow, off = sky reflection gradient
+      if (isLit) {
+        c.fillStyle = lin(c, 0, wy, 0, wy + winH, p.winLit, 'rgba(255,205,120,0.92)');
+      } else {
+        c.fillStyle = lin(c, 0, wy, 0, wy + winH, p.winOff, 'rgba(26,40,60,0.98)');
+      }
       c.fillRect(wx, wy, winW, winH);
 
-      // Diagonal glass highlight on sky-lit / dark windows
-      c.fillStyle = isLit ? 'rgba(255,255,255,0.28)' : 'rgba(147,204,244,0.12)';
+      // Interior depth: dark inner top shadow (window is recessed in the wall)
+      c.fillStyle = 'rgba(14,13,12,0.30)';
+      c.fillRect(wx, wy, winW, Math.max(3, winH * 0.1));
+      c.fillRect(wx, wy, Math.max(2, winW * 0.07), winH);
+
+      // Interior dressing
+      if (dress < 0.28) {
+        // half-drawn blind
+        c.fillStyle = isLit ? 'rgba(244,232,200,0.92)' : 'rgba(190,200,214,0.55)';
+        c.fillRect(wx, wy, winW, winH * (0.25 + rand() * 0.3));
+        c.fillStyle = 'rgba(14,13,12,0.18)';
+        for (let ly = wy + 3; ly < wy + winH * 0.4; ly += 3) c.fillRect(wx, ly, winW, 0.8);
+      } else if (dress < 0.42) {
+        // curtains
+        c.fillStyle = isLit ? 'rgba(210,90,60,0.75)' : 'rgba(120,60,50,0.55)';
+        c.fillRect(wx, wy, winW * 0.28, winH);
+        c.fillRect(wx + winW * 0.72, wy, winW * 0.28, winH);
+      }
+
+      // Diagonal glass highlight
+      c.fillStyle = isLit ? 'rgba(255,255,255,0.25)' : 'rgba(147,204,244,0.16)';
       c.beginPath();
       c.moveTo(wx + 2, wy + 2);
-      c.lineTo(wx + winW * 0.58, wy + 2);
-      c.lineTo(wx + 2, wy + winH * 0.65);
+      c.lineTo(wx + winW * 0.6, wy + 2);
+      c.lineTo(wx + 2, wy + winH * 0.7);
       c.closePath();
       c.fill();
 
-      // Mullion crossbar
+      // Mullions (cross + extra sash line)
       c.fillStyle = INK;
-      c.fillRect(wx, wy + winH * 0.52, winW, 2.2);
-      c.fillRect(wx + winW * 0.5 - 1, wy, 2, winH);
+      c.fillRect(wx, wy + winH * 0.5 - 1, winW, 2.4);
+      c.fillRect(wx + winW * 0.5 - 1, wy, 2.2, winH);
 
-      // Crisp 2.4 px ink border
-      c.lineWidth = 2.4;
+      // Crisp ink border + inner cream frame line
+      c.lineWidth = 2.6;
       c.strokeStyle = INK;
       c.strokeRect(wx, wy, winW, winH);
+      c.lineWidth = 1;
+      c.strokeStyle = 'rgba(232,223,201,0.45)';
+      c.strokeRect(wx + 2.2, wy + 2.2, winW - 4.4, winH - 4.4);
 
       if (sill) {
         c.fillStyle = p.trimLight;
-        c.fillRect(wx - 3, wy + winH, winW + 6, 5);
+        c.fillRect(wx - 5, wy + winH, winW + 10, 6);
         c.lineWidth = 2;
-        c.strokeRect(wx - 3, wy + winH, winW + 6, 5);
+        c.strokeStyle = INK;
+        c.strokeRect(wx - 5, wy + winH, winW + 10, 6);
+        c.fillStyle = 'rgba(14,13,12,0.2)';
+        c.fillRect(wx - 5, wy + winH + 6, winW + 10, 4);
+      }
+
+      // Window-hung extras (small, sparse)
+      if (dress > 0.9 && sill) {
+        // AC unit
+        c.fillStyle = '#B9BEC4';
+        c.fillRect(wx + winW * 0.18, wy + winH * 0.58, winW * 0.64, winH * 0.34);
+        c.lineWidth = 1.8;
+        c.strokeStyle = INK;
+        c.strokeRect(wx + winW * 0.18, wy + winH * 0.58, winW * 0.64, winH * 0.34);
+        c.fillStyle = INK;
+        for (let gx = 0; gx < 4; gx++) c.fillRect(wx + winW * 0.24 + gx * winW * 0.13, wy + winH * 0.66, 2, winH * 0.18);
+      } else if (dress > 0.8 && sill) {
+        // flower box
+        c.fillStyle = '#6B4A2B';
+        c.fillRect(wx - 2, wy + winH - 5, winW + 4, 9);
+        c.lineWidth = 1.6;
+        c.strokeStyle = INK;
+        c.strokeRect(wx - 2, wy + winH - 5, winW + 4, 9);
+        c.fillStyle = '#2E8A4A';
+        for (let fx = 0; fx < 6; fx++) {
+          c.beginPath();
+          c.arc(wx + 2 + fx * (winW / 5.5), wy + winH - 6, 3.2, 0, Math.PI * 2);
+          c.fill();
+        }
+        c.fillStyle = '#E8573A';
+        c.fillRect(wx + winW * 0.3, wy + winH - 10, 3, 3);
+        c.fillRect(wx + winW * 0.7, wy + winH - 9, 3, 3);
       }
     }
   }
@@ -852,11 +925,11 @@ function paintStreetNear(c: CanvasRenderingContext2D, W: number, H: number, p: S
 
   // Carefully spaced across 1176 with clean sky gap at seam (x=0..18 and x=1154..1176)
   type Recipe = 'brick' | 'classical' | 'sandstone' | 'slate';
+  // THREE big hero facades per tile (each ~330 css px wide) so one building fills most of a phone screen.
   const specs: { x: number; w: number; side: number; recipe: Recipe; topCrop: number; sign?: string }[] = [
-    { x: 18, w: 204, side: 26, recipe: 'brick', topCrop: -18, sign: BILLBOARDS[0] },
-    { x: 288, w: 222, side: 28, recipe: 'classical', topCrop: -12, sign: BILLBOARDS[2] },
-    { x: 576, w: 196, side: 26, recipe: 'sandstone', topCrop: -16, sign: BILLBOARDS[1] },
-    { x: 838, w: 256, side: 28, recipe: 'slate', topCrop: -20, sign: BILLBOARDS[3] },
+    { x: 14, w: 330, side: 28, recipe: 'brick', topCrop: -40, sign: BILLBOARDS[0] },
+    { x: 384, w: 330, side: 28, recipe: 'classical', topCrop: -30, sign: BILLBOARDS[2] },
+    { x: 756, w: 336, side: 28, recipe: 'slate', topCrop: -40, sign: BILLBOARDS[3] },
   ];
 
   for (let i = 0; i < specs.length; i++) {
@@ -871,10 +944,18 @@ function paintStreetNear(c: CanvasRenderingContext2D, W: number, H: number, p: S
       // Red brick facade
       c.fillStyle = p.brickFront;
       c.fillRect(x, topY, w, bodyH);
-      // Horizontal brick courses (subtle)
-      c.fillStyle = 'rgba(14,13,12,0.12)';
-      for (let by = Math.max(0, topY); by < H - 88; by += 14) {
-        c.fillRect(x + 2, by, w - 4, 1.5);
+      // Staggered brick courses with mortar joints
+      c.fillStyle = 'rgba(14,13,12,0.14)';
+      let rowI = 0;
+      for (let by = Math.max(0, topY); by < H - 88; by += 9, rowI++) {
+        c.fillRect(x + 2, by, w - 4, 1);
+        const off = rowI % 2 === 0 ? 0 : 9;
+        for (let bx = x + 4 + off; bx < x + w - 4; bx += 18) c.fillRect(bx, by, 1, 9);
+      }
+      // a few darker/lighter bricks for age
+      for (let n = 0; n < 90; n++) {
+        c.fillStyle = rand() < 0.5 ? 'rgba(14,13,12,0.10)' : 'rgba(255,200,150,0.10)';
+        c.fillRect(x + 4 + rand() * (w - 22), Math.max(0, topY) + rand() * (H - 130), 16, 8);
       }
       // Rusticated stone ground floor
       c.fillStyle = p.limeSide;
@@ -931,6 +1012,12 @@ function paintStreetNear(c: CanvasRenderingContext2D, W: number, H: number, p: S
       c.strokeStyle = INK;
       c.strokeRect(x, topY, w, bodyH);
       drawSideFace(c, p, rand, x + w, topY, side, H, p.limeSide, 16);
+      // Ashlar stone blocks
+      c.fillStyle = 'rgba(14,13,12,0.10)';
+      for (let by = Math.max(0, topY), r2 = 0; by < H - 20; by += 22, r2++) {
+        c.fillRect(x + 2, by, w - 4, 1.2);
+        for (let bx = x + 10 + (r2 % 2) * 30; bx < x + w - 6; bx += 60) c.fillRect(bx, by, 1.2, 22);
+      }
 
       // Upper classical windows
       const balconyY = Math.max(H * 0.46, H - 256);
@@ -1091,7 +1178,94 @@ function paintStreetNear(c: CanvasRenderingContext2D, W: number, H: number, p: S
       }
       drawGoldDoorway(c, p, x + w / 2, H, Math.min(46, w * 0.22), 72);
     }
+
+    finishFacade(c, p, rand, x, w, side, topY, H, sp.recipe);
   }
+}
+
+/** Shared cinematic finish: lighting gradient, ambient occlusion, dentil cornices, wall lamps, drain pipe, posters. */
+function finishFacade(
+  c: CanvasRenderingContext2D,
+  p: StreetPalette,
+  rand: () => number,
+  x: number,
+  w: number,
+  side: number,
+  topY: number,
+  H: number,
+  recipe: string,
+): void {
+  const top = Math.max(0, topY);
+  // Light falls off from the sunny top-right to the shaded street level
+  const g = c.createLinearGradient(0, top, 0, H);
+  g.addColorStop(0, p.isDark ? 'rgba(120,150,210,0.10)' : 'rgba(255,238,200,0.16)');
+  g.addColorStop(0.55, 'rgba(0,0,0,0)');
+  g.addColorStop(1, 'rgba(14,13,12,0.26)');
+  c.fillStyle = g;
+  c.fillRect(x, top, w, H - top);
+  // Ambient occlusion down the left edge (where the neighbouring building shades it)
+  const ao = c.createLinearGradient(x, 0, x + 26, 0);
+  ao.addColorStop(0, 'rgba(14,13,12,0.24)');
+  ao.addColorStop(1, 'rgba(14,13,12,0)');
+  c.fillStyle = ao;
+  c.fillRect(x, top, 26, H - top);
+
+  // Dentil cornice bands (belt courses with little teeth + a shadow under them)
+  const bands = recipe === 'classical' ? [H * 0.2] : [H * 0.2, H * 0.52];
+  for (const by of bands) {
+    if (by < top + 14) continue;
+    c.fillStyle = p.trimLight;
+    c.fillRect(x - 6, by, w + 12, 7);
+    c.lineWidth = 2.2;
+    c.strokeStyle = INK;
+    c.strokeRect(x - 6, by, w + 12, 7);
+    c.fillStyle = 'rgba(14,13,12,0.55)';
+    for (let dx = x - 2; dx < x + w + 2; dx += 9) c.fillRect(dx, by + 7, 4.5, 5);
+    c.fillStyle = 'rgba(14,13,12,0.22)';
+    c.fillRect(x - 6, by + 12, w + 12, 7);
+  }
+
+  // Drain pipe down the right edge of the facade
+  c.fillStyle = '#5A5F66';
+  c.fillRect(x + w - 9, top, 5, H - top - 6);
+  c.lineWidth = 1.6;
+  c.strokeStyle = INK;
+  c.strokeRect(x + w - 9, top, 5, H - top - 6);
+  for (let by = top + 30; by < H - 40; by += 70) c.fillRect(x + w - 11, by, 9, 4);
+
+  // Little wall lanterns beside the ground-floor entrance + a paper poster
+  const ly = H - 102;
+  for (const lx of [x + 16, x + w - 24]) {
+    c.fillStyle = '#23272E';
+    c.fillRect(lx - 1.5, ly, 3, 10);
+    c.fillStyle = p.lampGlow ? '#FFF1AD' : '#E8DFC9';
+    c.fillRect(lx - 5, ly + 8, 10, 12);
+    c.lineWidth = 1.8;
+    c.strokeStyle = INK;
+    c.strokeRect(lx - 5, ly + 8, 10, 12);
+    if (p.lampGlow) {
+      const lg = c.createRadialGradient(lx, ly + 14, 2, lx, ly + 14, 34);
+      lg.addColorStop(0, 'rgba(255,214,128,0.5)');
+      lg.addColorStop(1, 'rgba(255,214,128,0)');
+      c.fillStyle = lg;
+      c.fillRect(lx - 34, ly - 20, 68, 68);
+    }
+  }
+  if (rand() < 0.8 && recipe !== 'classical') {
+    const px = x + w * (0.3 + rand() * 0.3);
+    c.fillStyle = rand() < 0.5 ? '#F2E6B8' : '#E8D2C0';
+    c.fillRect(px, H - 170, 18, 24);
+    c.lineWidth = 1.5;
+    c.strokeStyle = INK;
+    c.strokeRect(px, H - 170, 18, 24);
+    c.fillStyle = 'rgba(14,13,12,0.6)';
+    c.fillRect(px + 3, H - 164, 12, 2);
+    c.fillRect(px + 3, H - 159, 9, 2);
+    c.fillRect(px + 3, H - 154, 11, 2);
+  }
+  // Base grime where wall meets pavement
+  c.fillStyle = 'rgba(14,13,12,0.18)';
+  c.fillRect(x, H - 14, w + side, 14);
 }
 
 function paintStreetFarSidewalk(
@@ -1131,10 +1305,12 @@ function paintStreetFarSidewalk(
   c.fillRect(0, H - 1.8, W, 1.8);
 
   // Smaller-scale far props (0.72x size vs foreground props for crisp depth cue!)
-  const items = ['hydrant', 'lamp', 'sign', 'bin', 'hydrant', 'lamp', 'newsbox', 'sign', 'hydrant', 'lamp'] as const;
+  // Minimal street dressing (like the reference recording): ONE lamp, ONE sign, a hydrant and a bin per tile
+  const items = ['hydrant', 'sign', 'newsbox', 'lamp'] as const;
+  const slotX = [0.12, 0.34, 0.6, 0.84];
   let signIdx = 0;
   for (let i = 0; i < items.length; i++) {
-    const x = ((i + 0.3 + rand() * 0.35) / items.length) * W;
+    const x = (slotX[i] + rand() * 0.04) * W;
     const k = items[i];
     c.strokeStyle = INK;
     c.lineWidth = 1.8;
@@ -1465,12 +1641,10 @@ function paintForegroundProps(
   }
 
   // Sparse, slender street furniture so foreground depth pops WITHOUT hiding obstacles!
+  // Only LOW props pass in front of the bull (tall poles/lamps used to cover it and hide obstacles).
   const items: { x: number; kind: 'sign' | 'bollard' | 'lamp' | 'hydrant'; label?: string }[] = [
-    { x: 146, kind: 'sign', label: 'WALL ST' },
-    { x: 430, kind: 'bollard' },
-    { x: 690, kind: 'lamp' },
-    { x: 966, kind: 'sign', label: 'BROAD ST' },
-    { x: 1126, kind: 'hydrant' },
+    { x: 330, kind: 'bollard' },
+    { x: 1010, kind: 'hydrant' },
   ];
 
   for (const item of items) {
@@ -1884,6 +2058,7 @@ export class WorldRenderer {
   private cachedG = 0;
   private flash = 0;
   private nextFlash = 3;
+  private cine: HTMLCanvasElement | null = null;
   private shadowCanvas: HTMLCanvasElement | null = null;
   private shadowEnv: EnvName | null = null;
 
@@ -2045,7 +2220,7 @@ export class WorldRenderer {
 
     if (isDust) {
       this.far = makeTile(Math.max(60, bands.farSidewalkTop * 0.68), dFar, (c, W, H) => paintDustFar(c, W, H, p, 11), ps);
-      this.near = makeTile(Math.max(90, bands.farSidewalkTop * 0.66), dNear, (c, W, H) => paintDustNear(c, W, H, p, 47), ps);
+      this.near = makeTile(Math.max(90, bands.farSidewalkTop * 0.82), dNear, (c, W, H) => paintDustNear(c, W, H, p, 47), Math.min(1.45, ps * 1.3));
       this.farProps = makeTile(
         Math.max(80 * ps, bands.farSidewalkH + 46 * ps),
         dNear,
@@ -2056,7 +2231,7 @@ export class WorldRenderer {
     } else {
       this.far = makeTile(Math.max(80, bands.farSidewalkTop * 0.88), dFar, (c, W, H) => paintStreetFar(c, W, H, p, 19), ps);
       // Huge foreground facades reaching all the way above the top of the screen
-      this.near = makeTile(Math.max(120, bands.farSidewalkTop + 4), dNear, (c, W, H) => paintStreetNear(c, W, H, p, 47), ps);
+      this.near = makeTile(Math.max(120, bands.farSidewalkTop + 4), dNear, (c, W, H) => paintStreetNear(c, W, H, p, 47), Math.min(1.5, ps * 1.32));
       this.farProps = makeTile(
         Math.max(118 * ps, bands.farSidewalkH + 104 * ps),
         dNear,
@@ -2086,8 +2261,77 @@ export class WorldRenderer {
       fgPs,
     );
 
+    this.buildCinematic(w, h, bands);
+
     this.cachedG = yGround;
     this.key = `${this.env}|${Math.round(w)}|${Math.round(h)}|${Math.round(yGround)}|${dpr}`;
+  }
+
+  /**
+   * One pre-rendered full-screen film layer: warm/cool grade, drifting-light shafts between the buildings,
+   * a soft vignette and a darker top edge. Drawn with a single drawImage per frame (no gradients at runtime).
+   */
+  private buildCinematic(w: number, h: number, bands: VerticalBands): void {
+    const sc = 0.5; // low-res is fine for soft light; upscaled with smoothing
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(2, Math.round(w * sc));
+    cv.height = Math.max(2, Math.round(h * sc));
+    const c = cv.getContext('2d');
+    if (!c) return;
+    c.scale(sc, sc);
+    const p = PALETTES[this.env];
+    const night = p.isDark;
+    const warm = this.env === 'street' || this.env === 'day' || this.env === 'dawn' || this.env === 'dust';
+
+    // 1. colour grade
+    c.fillStyle = night ? 'rgba(40,70,140,0.10)' : warm ? 'rgba(255,170,90,0.07)' : 'rgba(110,130,160,0.10)';
+    c.fillRect(0, 0, w, h);
+
+    // 2. light shafts slanting down from the upper right (sun / street glow)
+    if (!this.env.match(/storm|mud/)) {
+      const shafts = [
+        { x: 0.82, wd: 0.1, a: 0.16 },
+        { x: 0.55, wd: 0.07, a: 0.11 },
+        { x: 0.24, wd: 0.09, a: 0.09 },
+      ];
+      for (const sh of shafts) {
+        const x0 = sh.x * w;
+        const x1 = x0 + sh.wd * w;
+        const slant = 0.38 * bands.farSidewalkTop;
+        const g = c.createLinearGradient(x0, 0, x0 - slant, bands.farSidewalkTop);
+        const col = night ? '170,200,255' : '255,232,170';
+        g.addColorStop(0, `rgba(${col},${night ? sh.a * 0.7 : sh.a})`);
+        g.addColorStop(1, `rgba(${col},0)`);
+        c.fillStyle = g;
+        c.beginPath();
+        c.moveTo(x0, 0);
+        c.lineTo(x1, 0);
+        c.lineTo(x1 - slant, bands.farSidewalkTop);
+        c.lineTo(x0 - slant, bands.farSidewalkTop);
+        c.closePath();
+        c.fill();
+      }
+    }
+
+    // 3. top darkening (like a cinema frame) + vignette
+    const tg = c.createLinearGradient(0, 0, 0, h * 0.2);
+    tg.addColorStop(0, 'rgba(8,8,12,0.34)');
+    tg.addColorStop(1, 'rgba(8,8,12,0)');
+    c.fillStyle = tg;
+    c.fillRect(0, 0, w, h * 0.2);
+    const vg = c.createRadialGradient(w * 0.5, h * 0.5, Math.min(w, h) * 0.32, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
+    vg.addColorStop(0, 'rgba(8,8,12,0)');
+    vg.addColorStop(1, night ? 'rgba(4,4,10,0.55)' : 'rgba(8,8,12,0.4)');
+    c.fillStyle = vg;
+    c.fillRect(0, 0, w, h);
+    this.cine = cv;
+  }
+
+  /** Cinematic film layer; call after the foreground world and before HUD-like overlays. */
+  drawCinematic(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+    if (!this.cine) return;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.cine, 0, 0, w, h);
   }
 
   private strip(

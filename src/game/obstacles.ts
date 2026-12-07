@@ -1024,7 +1024,7 @@ function drawJersey(ctx: CanvasRenderingContext2D, o: Obstacle, ws: number, isDa
   }
 
   // 3D Top concrete face
-  ctx.fillStyle = '#D5CFC3';
+  ctx.fillStyle = '#FFE2B8';
   ctx.strokeStyle = INK;
   ctx.lineWidth = lw;
   ctx.beginPath();
@@ -1037,7 +1037,7 @@ function drawJersey(ctx: CanvasRenderingContext2D, o: Obstacle, ws: number, isDa
   ctx.stroke();
 
   // 3D Darker receding right side face
-  ctx.fillStyle = '#6E6B64';
+  ctx.fillStyle = '#A8400F';
   ctx.beginPath();
   ctx.moveTo(o.x + o.w * 0.88, o.y);
   ctx.lineTo(o.x + o.w * 0.88 + dx, o.y - dy);
@@ -1048,7 +1048,7 @@ function drawJersey(ctx: CanvasRenderingContext2D, o: Obstacle, ws: number, isDa
   ctx.stroke();
 
   // Main front sloped concrete face
-  ctx.fillStyle = '#B5B0A4';
+  ctx.fillStyle = '#F26A1B';
   ctx.beginPath();
   ctx.moveTo(o.x + o.w * 0.12, o.y);
   ctx.lineTo(o.x + o.w * 0.88, o.y);
@@ -1058,15 +1058,15 @@ function drawJersey(ctx: CanvasRenderingContext2D, o: Obstacle, ws: number, isDa
   ctx.fill();
 
   // Lower toe bevel shade
-  ctx.fillStyle = '#8F8A7F';
+  ctx.fillStyle = '#C94E10';
   ctx.fillRect(o.x + o.w * 0.04, o.y + o.h * 0.72, o.w * 0.92, o.h * 0.28);
 
   // High-visibility orange & white reflector band across center
-  ctx.fillStyle = '#E85D22';
+  ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(o.x + o.w * 0.14, o.y + o.h * 0.22, o.w * 0.72, o.h * 0.26);
-  ctx.fillStyle = '#F7F3EA';
-  ctx.fillRect(o.x + o.w * 0.3, o.y + o.h * 0.22, o.w * 0.16, o.h * 0.26);
-  ctx.fillRect(o.x + o.w * 0.56, o.y + o.h * 0.22, o.w * 0.16, o.h * 0.26);
+  ctx.fillStyle = '#E8321C';
+  ctx.fillRect(o.x + o.w * 0.14, o.y + o.h * 0.22, o.w * 0.18, o.h * 0.26);
+  ctx.fillRect(o.x + o.w * 0.5, o.y + o.h * 0.22, o.w * 0.18, o.h * 0.26);
 
   // Thin cream top rim highlight
   ctx.fillStyle = 'rgba(255,255,255,0.45)';
@@ -1174,7 +1174,7 @@ function drawCrates(ctx: CanvasRenderingContext2D, o: Obstacle, ws: number, isDa
   }
 
   // 3D Top wooden face
-  ctx.fillStyle = '#D99E52';
+  ctx.fillStyle = '#FFE680';
   ctx.strokeStyle = INK;
   ctx.lineWidth = lw;
   ctx.beginPath();
@@ -1187,7 +1187,7 @@ function drawCrates(ctx: CanvasRenderingContext2D, o: Obstacle, ws: number, isDa
   ctx.stroke();
 
   // 3D Darker receding side face
-  ctx.fillStyle = '#7A4C1F';
+  ctx.fillStyle = '#A87400';
   ctx.beginPath();
   ctx.moveTo(o.x + o.w, o.y);
   ctx.lineTo(o.x + o.w + dx, o.y - dy);
@@ -1198,11 +1198,11 @@ function drawCrates(ctx: CanvasRenderingContext2D, o: Obstacle, ws: number, isDa
   ctx.stroke();
 
   // Front crate face
-  ctx.fillStyle = '#BE813A';
+  ctx.fillStyle = '#FFC21A';
   ctx.fillRect(o.x, o.y, o.w, o.h);
 
   // Horizontal plank seams
-  ctx.strokeStyle = '#6B421A';
+  ctx.strokeStyle = '#7A5200';
   ctx.lineWidth = Math.max(1.2, 1.8 * ws);
   ctx.beginPath();
   ctx.moveTo(o.x, o.y + o.h * 0.34);
@@ -1212,7 +1212,7 @@ function drawCrates(ctx: CanvasRenderingContext2D, o: Obstacle, ws: number, isDa
   ctx.stroke();
 
   // Diagonal timber brace
-  ctx.strokeStyle = '#9C6226';
+  ctx.strokeStyle = '#E39A00';
   ctx.lineWidth = Math.max(3, 5 * ws);
   ctx.beginPath();
   ctx.moveTo(o.x + o.w * 0.12, o.y + o.h * 0.86);
@@ -1220,7 +1220,7 @@ function drawCrates(ctx: CanvasRenderingContext2D, o: Obstacle, ws: number, isDa
   ctx.stroke();
 
   // Inner frame + cream highlight edge
-  ctx.strokeStyle = '#DFB16B';
+  ctx.strokeStyle = '#FFF3B0';
   ctx.lineWidth = Math.max(1.5, 2.2 * ws);
   ctx.strokeRect(o.x + 3 * ws, o.y + 3 * ws, o.w - 6 * ws, o.h - 6 * ws);
 
@@ -1378,7 +1378,7 @@ function drawTrap(ctx: CanvasRenderingContext2D, o: Obstacle, ws: number, isDark
   }
 
   // 3D Top steel plate
-  ctx.fillStyle = '#8C97A4';
+  ctx.fillStyle = '#F0F3F6';
   ctx.beginPath();
   ctx.moveTo(o.x, by);
   ctx.lineTo(o.x + dx, by - dy);
@@ -1389,9 +1389,9 @@ function drawTrap(ctx: CanvasRenderingContext2D, o: Obstacle, ws: number, isDark
   ctx.stroke();
 
   // Front steel base
-  ctx.fillStyle = '#555E68';
+  ctx.fillStyle = '#D9361F';
   ctx.fillRect(o.x, by, o.w, baseH);
-  ctx.fillStyle = '#2F363D';
+  ctx.fillStyle = '#8F1F10';
   ctx.fillRect(o.x + o.w * 0.72, by, o.w * 0.28, baseH);
   ctx.strokeRect(o.x, by, o.w, baseH);
 
@@ -2004,11 +2004,61 @@ function drawTrader(ctx: CanvasRenderingContext2D, o: Obstacle, ws: number, isDa
   ctx.restore();
 }
 
+/** Ground hurdles are DRAWN this much larger than their hitbox so they read instantly (hitbox unchanged). */
+export const GROUND_VISUAL_SCALE = 1.22;
+
+/** Bright floor decal under every hazard so it never blends into the road colour. */
+function drawVisibilityPad(ctx: CanvasRenderingContext2D, o: Obstacle, ws: number, isDark: boolean): void {
+  const overhead = isOverheadObstacle(o.kind);
+  const gy = overhead ? o.y + o.h + OVERHEAD_BOTTOM_WORLD * ws : o.y + o.h;
+  const cx = o.x + o.w * 0.5;
+  const pulse = 0.5 + 0.5 * Math.sin(o.phase * 3.2);
+  const rx = o.w * (overhead ? 0.56 : 0.74) * (overhead ? 1 : GROUND_VISUAL_SCALE);
+  const ry = Math.max(4, (overhead ? 11 : 9) * ws);
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(cx, gy + ry * 0.15, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fillStyle = overhead
+    ? `rgba(194,59,34,${0.28 + 0.14 * pulse})`
+    : isDark
+      ? `rgba(255,214,120,${0.34 + 0.16 * pulse})`
+      : `rgba(255,200,60,${0.4 + 0.18 * pulse})`;
+  ctx.fill();
+  ctx.lineWidth = Math.max(1.6, 2.2 * ws);
+  ctx.strokeStyle = overhead ? 'rgba(255,236,200,0.8)' : INK;
+  ctx.setLineDash(overhead ? [6 * ws + 2, 5 * ws + 2] : []);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
 export function drawObstacle(
   ctx: CanvasRenderingContext2D,
   o: Obstacle,
   ws: number,
   isDark = false,
+): void {
+  const overhead = isOverheadObstacle(o.kind);
+  drawVisibilityPad(ctx, o, ws, isDark);
+  if (!overhead) {
+    const cx = o.x + o.w * 0.5;
+    const by = o.y + o.h;
+    ctx.save();
+    ctx.translate(cx, by);
+    ctx.scale(GROUND_VISUAL_SCALE, GROUND_VISUAL_SCALE);
+    ctx.translate(-cx, -by);
+    drawObstacleBody(ctx, o, ws, isDark);
+    ctx.restore();
+    return;
+  }
+  drawObstacleBody(ctx, o, ws, isDark);
+}
+
+function drawObstacleBody(
+  ctx: CanvasRenderingContext2D,
+  o: Obstacle,
+  ws: number,
+  isDark: boolean,
 ): void {
   switch (o.kind) {
     case 'barricade':

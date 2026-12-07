@@ -363,7 +363,7 @@ export function DebugPanel({
                 <input
                   type="range"
                   min={0.3}
-                  max={1.2}
+                  max={2.4}
                   step={0.05}
                   value={config.bearScale}
                   onChange={(e) =>

@@ -453,7 +453,7 @@ export default function App() {
       containerRef.current ? containerRef.current.clientHeight : window.innerHeight,
     );
     const initDpr = Math.min(window.devicePixelRatio || 1, dprCapRef.current);
-    const estRunW = Math.min(0.44 * initW, DEFAULT_SIM_CONFIG.bullHFrac * initH * (293 / 275));
+    const estRunW = Math.min(0.335 * initW, DEFAULT_SIM_CONFIG.bullHFrac * initH * (293 / 275));
     const initialTierChoice = chooseDesiredTier(estRunW * initDpr, tierOverrideRef.current, null);
 
     assets

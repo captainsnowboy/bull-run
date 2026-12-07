@@ -38,6 +38,11 @@ function snapDev(cssVal: number, dpr: number): number {
  * - Zero per-frame heap allocations, zero per-frame gradients or shadowBlur.
  */
 export class RunnerRenderer {
+  private bearFade = 0;
+  private lastBearX = 0;
+  private lastBearFrame = 0;
+  private lastBearNow = 0;
+
   private assets: AssetManager;
   readonly world = new WorldRenderer();
   private lastWeatherMs = 0;
@@ -88,7 +93,7 @@ export class RunnerRenderer {
     const nowSec = performance.now() / 1000;
 
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'medium';
+    ctx.imageSmoothingQuality = 'high';
 
     const interpScroll =
       sim.prevScrollDistance + (sim.scrollDistance - sim.prevScrollDistance) * alpha;
@@ -147,7 +152,7 @@ export class RunnerRenderer {
         this.drawGroundShadow(ctx, ix + o.w * 0.5, yGround, o.w * 0.65, 0.72);
       } else {
         // Crisp 3D contact shadow under ground hurdles
-        this.drawGroundShadow(ctx, ix + o.w * 0.5, yGround, o.w * 1.08, 0);
+        this.drawGroundShadow(ctx, ix + o.w * 0.5, yGround, o.w * 1.35, 0);
       }
       drawObstacle(ctx, o, worldScale, isDark);
       o.x = sx;
@@ -166,8 +171,23 @@ export class RunnerRenderer {
     // 4c. Green candle trail unlock particles (behind bull)
     drawCandleTrail(ctx, sim.candlePool, alpha, worldScale);
 
-    // 5. Chasing bear (bear-run) — hidden during any hasBear clip
+    // 5. Chasing bear (bear-run) — hidden during any hasBear clip.
+    //    The chase bear is drawn bigger than the bear baked into the swipe/caught clips, so on hand-over
+    //    it cross-fades out over ~0.22 s instead of popping.
+    const fadeDt = Math.min(0.05, Math.max(0, nowSec - this.lastBearNow));
+    this.lastBearNow = nowSec;
+    if (shouldHideSeparateBear(sim) && this.bearFade > 0.01) {
+      const bearRunClip = sim.clips['bear-run'];
+      const bearBitmap = this.assets.getBitmap('bear-run');
+      if (bearBitmap) {
+        this.bearFade = Math.max(0, this.bearFade - fadeDt / 0.22);
+        ctx.globalAlpha = this.bearFade * this.bearFade;
+        this.drawClipFrame(ctx, bearBitmap, bearRunClip, this.lastBearFrame, this.lastBearX, yGround, getBearWorldScale(sim), dprUsed);
+        ctx.globalAlpha = 1;
+      }
+    }
     if (!shouldHideSeparateBear(sim)) {
+      this.bearFade = 1;
       const bearRunClip = sim.clips['bear-run'];
       const bearBitmap = this.assets.getBitmap('bear-run');
       if (bearBitmap) {
@@ -182,6 +202,8 @@ export class RunnerRenderer {
             clipWorldW(bearRunClip) * bearWorldScale * 0.56,
             0,
           );
+          this.lastBearX = chaseX;
+          this.lastBearFrame = sim.bearRunFrameIndex;
           this.drawClipFrame(
             ctx,
             bearBitmap,
@@ -354,6 +376,9 @@ export class RunnerRenderer {
     }
 
     ctx.restore();
+
+    // 9a. Film layer: grade, light shafts, vignette (single pre-rendered drawImage)
+    this.world.drawCinematic(ctx, w, h);
 
     // 9b. Screen-space amber chevron warning ~0.8 s before hanging overhead hazards enter from the right
     this.drawOverheadWarnings(ctx, sim, alpha, w, nowSec);
