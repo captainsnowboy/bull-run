@@ -20,7 +20,14 @@ export const ONDEMAND_CLIP_KEYS: readonly ClipKey[] = [
  */
 export const USE_RUN_HIT_REACTION = false;
 
-const ASSETS_BASE = '/assets/game3d';
+/**
+ * Sheets are served from `game3d_s` (the same art with a mild unsharp mask baked in, because the source
+ * renders are soft). `?sharp=0` falls back to the untouched originals in `game3d` for A/B comparison.
+ */
+const ASSETS_BASE =
+  typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('sharp') === '0'
+    ? '/assets/game3d'
+    : '/assets/game3d_s';
 
 interface ResidentEntry {
   bitmap: ImageBitmap;

@@ -123,6 +123,10 @@ const STUMBLE_INVULN_SEC = 1.0;
 
 // Claw swipe rule
 const CLAW_TRIGGER_GAP = 0.3;
+/** Bear starts close (visual only), gets poked, then falls back to the real chase gap. */
+const POKE_START_VIS = 0.06;
+const POKE_TOTAL_SEC = 1.7;
+const POKE_AT_SEC = 1.15;
 const CLAW_COOLDOWN_SEC = 4.0;
 const CLAW_IMPACT_FRAME = 9;
 const CLAW_GAP_COST = 0.1;
@@ -258,6 +262,8 @@ export interface SimulationState {
   bearVis: number;
   prevBearVis: number;
   bearLunge: number;
+  /** Opening beat: the bull pokes the bear, the bear flinches back and the chase begins (seconds left). */
+  pokeTimer: number;
   // Best distance flag (metres, 0 = none) and missions
   bestDistance: number;
   prevDistanceForFlag: number;
@@ -595,6 +601,7 @@ export function createSimulation(
     bearVis: 1,
     prevBearVis: 1,
     bearLunge: 0,
+    pokeTimer: 0,
     bestDistance: 0,
     prevDistanceForFlag: 0,
     missionsActive: [],
@@ -1221,9 +1228,11 @@ export function restartRun(
   sim.smashesOneCharge = 0;
   sim.slides = 0;
   sim.saves = 0;
-  sim.bearVis = 1;
-  sim.prevBearVis = 1;
+  // Run opens with the bear right on the bull's heels; the poke then sends it back into chase range
+  sim.bearVis = POKE_START_VIS;
+  sim.prevBearVis = POKE_START_VIS;
   sim.bearLunge = 0;
+  sim.pokeTimer = POKE_TOTAL_SEC;
   sim.prevDistanceForFlag = 0;
   sim.missionsDone = [];
   sim.missionClock = 0;
@@ -1571,7 +1580,27 @@ export function stepSimulation(
   // Visible bear: it surges at you when you slip (fast) and falls back when you play clean (slow)
   sim.prevBearVis = sim.bearVis;
   if (sim.bearLunge > 0) sim.bearLunge = Math.max(0, sim.bearLunge - dt / 0.4);
-  {
+  if (sim.pokeTimer > 0) {
+    const before = sim.pokeTimer;
+    sim.pokeTimer = Math.max(0, sim.pokeTimer - dt);
+    if (before > POKE_AT_SEC) {
+      // Waiting on the bear's heels: breathing room, with a small snap-at-you pulse
+      sim.bearVis = POKE_START_VIS + 0.015 * Math.sin((POKE_TOTAL_SEC - before) * 14);
+      // keep the bear up on the bull's heels, fully on screen, until the poke
+      sim.bearLunge = 0.8 + 0.2 * Math.sin((POKE_TOTAL_SEC - before) * 12);
+    }
+    if (before > POKE_AT_SEC && sim.pokeTimer <= POKE_AT_SEC) {
+      // THE POKE: the bull jabs the bear, who flinches back and starts to chase
+      const ws = getDrawScale(sim);
+      sim.shakeTimer = Math.max(sim.shakeTimer, 0.2);
+      sim.bearVis = POKE_START_VIS;
+      sim.prevBearVis = POKE_START_VIS;
+      spawnPopup(sim.popupPool, getBullAnchorX(sim, 1), getGroundY(sim) - 270 * ws, 'POKE!', 'THE BEAR IS ANGRY', '#C23B22');
+    }
+  }
+  if (sim.pokeTimer > POKE_AT_SEC) {
+    // hold (skip the easing below)
+  } else {
     const diff = sim.gap - sim.bearVis;
     const rate = diff < 0 ? 9 : 2.4;
     sim.bearVis += diff * Math.min(1, dt * rate);

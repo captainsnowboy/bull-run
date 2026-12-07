@@ -2007,7 +2007,11 @@ function drawTrader(ctx: CanvasRenderingContext2D, o: Obstacle, ws: number, isDa
 /** Ground hurdles are DRAWN this much larger than their hitbox so they read instantly (hitbox unchanged). */
 export const GROUND_VISUAL_SCALE = 1.22;
 
-/** Bright floor decal under every hazard so it never blends into the road colour. */
+/**
+ * One hazard language for every obstacle: a dark ink floor decal ringed in danger red, plus a bobbing red
+ * warning chevron over ground hazards. The ink disc keeps hazards readable on bright pavement and the red
+ * ring keeps them readable on dark asphalt, so no obstacle can blend into the street palette.
+ */
 function drawVisibilityPad(ctx: CanvasRenderingContext2D, o: Obstacle, ws: number, isDark: boolean): void {
   const overhead = isOverheadObstacle(o.kind);
   const gy = overhead ? o.y + o.h + OVERHEAD_BOTTOM_WORLD * ws : o.y + o.h;
@@ -2016,19 +2020,41 @@ function drawVisibilityPad(ctx: CanvasRenderingContext2D, o: Obstacle, ws: numbe
   const rx = o.w * (overhead ? 0.56 : 0.74) * (overhead ? 1 : GROUND_VISUAL_SCALE);
   const ry = Math.max(4, (overhead ? 11 : 9) * ws);
   ctx.save();
+  // dark ink disc
   ctx.beginPath();
   ctx.ellipse(cx, gy + ry * 0.15, rx, ry, 0, 0, Math.PI * 2);
-  ctx.fillStyle = overhead
-    ? `rgba(194,59,34,${0.28 + 0.14 * pulse})`
-    : isDark
-      ? `rgba(255,214,120,${0.34 + 0.16 * pulse})`
-      : `rgba(255,200,60,${0.4 + 0.18 * pulse})`;
+  ctx.fillStyle = 'rgba(14,13,12,0.62)';
   ctx.fill();
-  ctx.lineWidth = Math.max(1.6, 2.2 * ws);
-  ctx.strokeStyle = overhead ? 'rgba(255,236,200,0.8)' : INK;
+  // red inner glow
+  ctx.beginPath();
+  ctx.ellipse(cx, gy + ry * 0.15, rx * 0.82, ry * 0.72, 0, 0, Math.PI * 2);
+  ctx.fillStyle = `rgba(226,48,32,${(isDark ? 0.34 : 0.3) + 0.16 * pulse})`;
+  ctx.fill();
+  // danger-red ring (dashed for overhead so it reads as "duck under")
+  ctx.beginPath();
+  ctx.ellipse(cx, gy + ry * 0.15, rx, ry, 0, 0, Math.PI * 2);
+  ctx.lineWidth = Math.max(1.8, 2.4 * ws);
+  ctx.strokeStyle = `rgba(240,70,48,${0.85 + 0.15 * pulse})`;
   ctx.setLineDash(overhead ? [6 * ws + 2, 5 * ws + 2] : []);
   ctx.stroke();
   ctx.setLineDash([]);
+
+  if (!overhead) {
+    // bobbing warning chevron above the hurdle
+    const top = o.y - (o.h * (GROUND_VISUAL_SCALE - 1)) - 12 * ws - 4 * ws * pulse;
+    const cw = Math.max(6, 8 * ws);
+    ctx.beginPath();
+    ctx.moveTo(cx - cw, top - cw * 0.9);
+    ctx.lineTo(cx + cw, top - cw * 0.9);
+    ctx.lineTo(cx, top + cw * 0.55);
+    ctx.closePath();
+    ctx.fillStyle = '#E8321C';
+    ctx.fill();
+    ctx.lineWidth = Math.max(1.4, 2 * ws);
+    ctx.strokeStyle = INK;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
