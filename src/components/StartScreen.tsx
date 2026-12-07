@@ -1,3 +1,4 @@
+import { getMission } from '../game/missions';
 import { memo, useEffect, useRef, useState } from 'react';
 import {
   LOCATIONS,
@@ -33,6 +34,7 @@ export interface StartScreenProps {
   envQueryOverride: EnvName | null;
   dailyMode: boolean;
   dailyBest: number;
+  missions: string[];
   weekly: WeeklyChallengeInfo;
   muted: boolean;
   onSelectEnv: (env: EnvName) => void;
@@ -47,6 +49,7 @@ export const StartScreen = memo(function StartScreen({
   envQueryOverride,
   dailyMode,
   dailyBest,
+  missions,
   weekly,
   muted,
   onSelectEnv,
@@ -175,6 +178,21 @@ export const StartScreen = memo(function StartScreen({
               <span className="chip !px-2.5 !py-1 !text-[10px]">DODGE · HOLD / DOWN</span>
               <span className="chip !px-2.5 !py-1 !text-[10px]">CHARGE · 12 COINS / E</span>
             </div>
+
+            {/* Missions: three goals, +20 coins each, finished in a single run */}
+            {missions.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5 [@media(max-height:480px)]:hidden">
+                <span className="f-plex text-[9px] font-semibold tracking-[0.14em] text-[var(--gold)]">MISSIONS</span>
+                {missions.map((id) => (
+                  <span
+                    key={id}
+                    className="f-plex rounded-full border border-[var(--ticker)]/70 px-2 py-0.5 text-[9px] font-semibold tracking-[0.1em] text-[var(--ticker)]"
+                  >
+                    {getMission(id)?.short ?? id}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Editorial Deck: Locations + Weekly Challenge + Unlocks */}

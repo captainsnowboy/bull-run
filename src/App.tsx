@@ -31,6 +31,7 @@ import {
   type WeeklyChallengeInfo,
 } from './game/meta';
 import { PerfTracker } from './game/perf';
+import { loadBestDistance, loadMissions, rotateMissions, saveBestDistance } from './game/missions';
 import { RunnerRenderer } from './game/renderer';
 import {
   computePace,
@@ -105,6 +106,14 @@ const INITIAL_PERF: PerfSnapshot = {
   },
 };
 
+/** Named difficulty band for the results screen (matches the pace curve). */
+function getBandName(runSec: number): string {
+  if (runSec >= 120) return 'ENDGAME';
+  if (runSec >= 60) return 'FAST';
+  if (runSec >= 20) return 'MEDIUM';
+  return 'WARM-UP';
+}
+
 export default function App() {
   const containerRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -135,6 +144,9 @@ export default function App() {
 
   const [muted, setMuted] = useState<boolean>(() => soundRef.current?.isMuted() ?? false);
   const [weekly, setWeekly] = useState<WeeklyChallengeInfo>(() => loadWeeklyState());
+  const [missions, setMissions] = useState<string[]>(() => loadMissions());
+  const missionsRef = useRef<string[]>(missions);
+  const attemptRef = useRef(0);
   const [dailyBest, setDailyBest] = useState<number>(() => loadDailyBest(selectedEnv));
   const hasFirstJumpedRef = useRef<boolean>(loadHasFirstJumped());
 
@@ -165,6 +177,8 @@ export default function App() {
     hasShield: boolean;
     magnetSec: number;
     fasterCueActive: boolean;
+    marketSec: number;
+    attempt: number;
     introActive: boolean;
     showFirstJumpHint: boolean;
     result: RunResultSummary | null;
@@ -181,6 +195,8 @@ export default function App() {
     hasShield: false,
     magnetSec: 0,
     fasterCueActive: false,
+    marketSec: 0,
+    attempt: 0,
     introActive: false,
     showFirstJumpHint: false,
     result: null,
@@ -326,6 +342,12 @@ export default function App() {
       g.paceMilestone = skip >= 130 ? 3 : skip >= 70 ? 2 : skip >= 25 ? 1 : 0;
     }
 
+    // Missions, best-distance flag, attempt counter
+    sim.missionsActive = missionsRef.current.slice();
+    sim.missionsDone = [];
+    sim.bestDistance = loadBestDistance();
+    attemptRef.current += 1;
+
     g.finalized = false;
     g.prevState = 'RUN';
     g.introUntil = performance.now() + 1600;
@@ -345,6 +367,8 @@ export default function App() {
       hasShield: false,
       magnetSec: 0,
       fasterCueActive: false,
+      marketSec: 0,
+      attempt: attemptRef.current,
       introActive: true,
       showFirstJumpHint: !hasFirstJumpedRef.current,
       result: null,
@@ -394,6 +418,7 @@ export default function App() {
     soundRef.current?.unlock();
     soundRef.current?.play('ui');
     const sim = simRef.current;
+    attemptRef.current = 0;
     pausedRef.current = false;
     phaseRef.current = 'ready';
     inputStateRef.current.pointerDuckHeld = false;
@@ -696,7 +721,16 @@ export default function App() {
                 perfectArcs: sim.perfectArcs,
                 env: selectedEnvRef.current,
                 isDaily: dailyModeRef.current,
+                missionsDone: sim.missionsDone.slice(),
+                attempt: attemptRef.current,
+                saves: sim.saves,
+                markets: sim.bullMarketCount,
+                bestDistanceBeaten: saveBestDistance(sim.distanceScore),
+                band: getBandName(g.runTime),
               };
+              const nextMissions = rotateMissions(missionsRef.current, sim.missionsDone);
+              missionsRef.current = nextMissions;
+              setMissions(nextMissions);
               setUi((u) => ({
                 ...u,
                 score: totalScore,
@@ -724,6 +758,7 @@ export default function App() {
                 Math.ceil(u.magnetSec) === Math.ceil(sim.magnetTimer) &&
                 u.paused === pausedRef.current &&
                 u.fasterCueActive === fasterCueActive &&
+                Math.ceil(u.marketSec) === Math.ceil(sim.bullMarketTimer) &&
                 u.introActive === introActive &&
                 u.showFirstJumpHint === showFirstJumpHint
               ) {
@@ -742,6 +777,7 @@ export default function App() {
                 magnetSec: sim.magnetTimer,
                 paused: pausedRef.current,
                 fasterCueActive,
+                marketSec: sim.bullMarketTimer,
                 introActive,
                 showFirstJumpHint,
               };
@@ -1079,6 +1115,7 @@ export default function App() {
           envQueryOverride={envQueryRef.current}
           dailyMode={dailyMode}
           dailyBest={dailyBest}
+          missions={missions}
           weekly={weekly}
           muted={muted}
           onSelectEnv={handleSelectEnv}
@@ -1101,6 +1138,8 @@ export default function App() {
           magnetSec={ui.magnetSec}
           chargeActive={ui.chargeActive}
           fasterCueActive={ui.fasterCueActive}
+          marketSec={ui.marketSec}
+          attempt={ui.attempt}
           env={selectedEnv}
           isDaily={dailyMode}
           introActive={ui.introActive}

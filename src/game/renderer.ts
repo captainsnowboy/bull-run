@@ -37,7 +37,12 @@ function snapDev(cssVal: number, dpr: number): number {
  * - Snaps sprite destination x and y to whole device pixels.
  * - Zero per-frame heap allocations, zero per-frame gradients or shadowBlur.
  */
+/** How much bigger the baked bull+bear catch clips are drawn at the moment of the catch. */
+const CATCH_ZOOM = 1.4;
+const INK_FLAG = '#0E0D0C';
+
 export class RunnerRenderer {
+  private catchBlend = 0;
   private bearFade = 0;
   private lastBearX = 0;
   private lastBearFrame = 0;
@@ -158,6 +163,9 @@ export class RunnerRenderer {
       o.x = sx;
     }
 
+    // 4a. Best-distance flag planted on the road (taunts you from far away)
+    this.drawBestFlag(ctx, sim, bullAnchorX, yGround, worldScale, alpha, nowSec);
+
     // 4b. Pooled pickups (coins, Gold Bars, Shield, Magnet)
     const pickups = sim.pickups;
     for (let i = 0; i < pickups.length; i++) {
@@ -246,8 +254,30 @@ export class RunnerRenderer {
 
     const liftWorld = liftAtWorld(drawClip, drawFrame);
     const liftNorm = Math.min(1, Math.max(0, liftWorld / sim.jumpMaxLiftWorld));
-    const shadowW = drawClip.hasBear ? bullWidthPx * 0.95 : bullWidthPx * 0.7;
-    const shadowCenterX = drawClip.hasBear ? bullAnchorX - bullWidthPx * 0.14 : bullAnchorX;
+    // Catch "push-in": the baked bull+bear swipe/caught clips are drawn at the bull's size with a bear the
+    // same size as the bull, which looks small next to the big chase bear. Ease them up (and slide the pair
+    // toward screen centre so the bear still fits) so the confrontation feels like a camera punch-in.
+    const wantCatch = drawClip.hasBear ? 1 : 0;
+    this.catchBlend += (wantCatch - this.catchBlend) * Math.min(1, fadeDt * (wantCatch ? 11 : 16));
+    if (Math.abs(wantCatch - this.catchBlend) < 0.004) this.catchBlend = wantCatch;
+    let catchZ = 1;
+    let catchShift = 0;
+    if (this.catchBlend > 0.001) {
+      const pxs = clipPxScale(drawClip);
+      const leftExt = (drawClip.anchor[0] / pxs) * worldScale;
+      const rightExt = ((drawClip.fw - drawClip.anchor[0]) / pxs) * worldScale;
+      const zWanted = CATCH_ZOOM;
+      const zFit = (w - 20) / Math.max(1, leftExt + rightExt);
+      const zFull = Math.max(1, Math.min(zWanted, zFit));
+      catchZ = 1 + (zFull - 1) * this.catchBlend;
+      const needAnchor = leftExt * zFull * 0.95 + 10;
+      const maxAnchor = w - 8 - rightExt * zFull;
+      const targetAnchor = Math.max(bullAnchorX, Math.min(needAnchor, maxAnchor));
+      catchShift = (targetAnchor - bullAnchorX) * this.catchBlend;
+    }
+    const shadowW = (drawClip.hasBear ? bullWidthPx * 0.95 : bullWidthPx * 0.7) * catchZ;
+    const shadowCenterX =
+      (drawClip.hasBear ? bullAnchorX - bullWidthPx * 0.14 * catchZ : bullAnchorX) + catchShift;
     this.drawGroundShadow(ctx, shadowCenterX, yGround, shadowW, liftNorm);
 
     // Power-up / unlock auras centered on bull body (behind sprite for clean silhouette)
@@ -302,6 +332,13 @@ export class RunnerRenderer {
       const needSquash = this.squashOut.sx !== 1 || this.squashOut.sy !== 1;
       const flashAlpha = getWhiteFlashAlpha(sim, alpha);
       const snappedAnchorX = snapDev(bullAnchorX, dprUsed);
+      const catchXform = catchZ !== 1 || catchShift !== 0;
+      if (catchXform) {
+        ctx.save();
+        ctx.translate(snappedAnchorX + catchShift, yGround);
+        ctx.scale(catchZ, catchZ);
+        ctx.translate(-snappedAnchorX, -yGround);
+      }
 
       if (needSquash) {
         ctx.save();
@@ -357,6 +394,7 @@ export class RunnerRenderer {
           );
         }
       }
+      if (catchXform) ctx.restore();
     }
 
     // 8. Pooled dust particles, smashed obstacle debris, and floating score popups
@@ -379,6 +417,7 @@ export class RunnerRenderer {
 
     // 9a. Film layer: grade, light shafts, vignette (single pre-rendered drawImage)
     this.world.drawCinematic(ctx, w, h);
+    this.drawMarketOverlay(ctx, sim, w, h);
 
     // 9b. Screen-space amber chevron warning ~0.8 s before hanging overhead hazards enter from the right
     this.drawOverheadWarnings(ctx, sim, alpha, w, nowSec);
@@ -434,6 +473,90 @@ export class RunnerRenderer {
       const y = snapDev(s.yFrac * yGround, dpr);
       ctx.fillRect(x, y, s.length * lenMult, thickness);
     }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Checkered flag + BEST plate planted on the road at your best distance (metres). */
+  private drawBestFlag(
+    ctx: CanvasRenderingContext2D,
+    sim: SimulationState,
+    bullAnchorX: number,
+    yGround: number,
+    ws: number,
+    alpha: number,
+    nowSec: number,
+  ): void {
+    if (sim.bestDistance <= 20) return; // negative = already passed this run
+    const w = sim.viewportW;
+    const dist = sim.prevDistanceForFlag + (sim.distanceScore - sim.prevDistanceForFlag) * alpha;
+    const x = bullAnchorX + (sim.bestDistance - dist) * 22 * ws;
+    if (x < -40 || x > w + 60) return;
+    const poleH = 120 * ws;
+    const cell = 7 * ws;
+    ctx.save();
+    // finish line across the lane
+    ctx.fillStyle = 'rgba(232,223,201,0.85)';
+    ctx.fillRect(x - 3 * ws, yGround - 14 * ws, 6 * ws, 26 * ws);
+    ctx.fillStyle = INK_FLAG;
+    for (let i = 0; i < 4; i++) {
+      if (i % 2 === 0) ctx.fillRect(x - 3 * ws, yGround - 14 * ws + i * 6.5 * ws, 3 * ws, 6.5 * ws);
+      else ctx.fillRect(x, yGround - 14 * ws + i * 6.5 * ws, 3 * ws, 6.5 * ws);
+    }
+    // pole
+    ctx.fillStyle = INK_FLAG;
+    ctx.fillRect(x - 1.5 * ws, yGround - poleH, 3 * ws, poleH);
+    // waving checker flag
+    const wave = Math.sin(nowSec * 7) * 2 * ws;
+    for (let cy = 0; cy < 3; cy++) {
+      for (let cx = 0; cx < 4; cx++) {
+        ctx.fillStyle = (cx + cy) % 2 === 0 ? INK_FLAG : '#F4F0E4';
+        ctx.fillRect(x + 1.5 * ws + cx * cell, yGround - poleH + cy * cell + Math.sin(cx * 1.3 + nowSec * 7) * 1.5 * ws + wave * 0.2, cell + 0.5, cell + 0.5);
+      }
+    }
+    ctx.strokeStyle = INK_FLAG;
+    ctx.lineWidth = Math.max(1.5, 2 * ws);
+    ctx.strokeRect(x + 1.5 * ws, yGround - poleH, cell * 4, cell * 3);
+    // BEST plate
+    ctx.fillStyle = INK_FLAG;
+    const pw = 34 * ws;
+    ctx.fillRect(x - pw / 2, yGround - poleH - 16 * ws, pw, 13 * ws);
+    ctx.fillStyle = '#F2B24A';
+    ctx.font = `600 ${Math.max(8, 9 * ws)}px "IBM Plex Mono", ui-monospace, monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('BEST', x, yGround - poleH - 9.5 * ws);
+    ctx.restore();
+  }
+
+  private marketCv: HTMLCanvasElement | null = null;
+  private marketKey = '';
+
+  /** Gold edge glow + tint while BULL MARKET is on (pre-rendered, one blit). */
+  private drawMarketOverlay(ctx: CanvasRenderingContext2D, sim: SimulationState, w: number, h: number): void {
+    if (sim.bullMarketTimer <= 0) return;
+    const key = `${Math.round(w)}x${Math.round(h)}`;
+    if (!this.marketCv || this.marketKey !== key) {
+      const cv = document.createElement('canvas');
+      cv.width = Math.max(2, Math.round(w * 0.4));
+      cv.height = Math.max(2, Math.round(h * 0.4));
+      const c = cv.getContext('2d');
+      if (c) {
+        c.scale(0.4, 0.4);
+        c.fillStyle = 'rgba(242,178,74,0.07)';
+        c.fillRect(0, 0, w, h);
+        const g = c.createRadialGradient(w / 2, h * 0.5, Math.min(w, h) * 0.3, w / 2, h * 0.5, Math.max(w, h) * 0.75);
+        g.addColorStop(0, 'rgba(242,178,74,0)');
+        g.addColorStop(1, 'rgba(242,178,74,0.42)');
+        c.fillStyle = g;
+        c.fillRect(0, 0, w, h);
+      }
+      this.marketCv = cv;
+      this.marketKey = key;
+    }
+    const t = sim.bullMarketTimer;
+    const a = Math.max(0, Math.min(1, (10 - t) / 0.4, t / 0.6));
+    ctx.globalAlpha = a;
+    ctx.drawImage(this.marketCv, 0, 0, w, h);
     ctx.globalAlpha = 1;
   }
 

@@ -1,3 +1,4 @@
+import { MISSION_BONUS_COINS, MISSION_SLOTS, getMission, type MissionStats } from './missions';
 import { USE_RUN_HIT_REACTION } from './assets';
 import {
   createObstaclePool,
@@ -7,6 +8,7 @@ import {
   moveObstacles,
   obstacleRect,
   debrisColors,
+  isOverheadObstacle,
   type Obstacle,
   type Director,
   type Rect as ObsRect,
@@ -144,6 +146,15 @@ const COIN_GAP_GAIN = 0.02;
 const GOLD_BAR_GAP_GAIN = 0.06;
 const COMBO_WINDOW_SEC = 1.2;
 export const CHARGE_MAX = 12;
+/** BULL MARKET: every N coins in one run, 10 s of double coins + a speed surge. */
+export const BULL_MARKET_EVERY = 100;
+export const BULL_MARKET_SEC = 10;
+const BULL_MARKET_SPEED_MULT = 1.12;
+/** Gap rewards (the bear visibly falls back on clean play). */
+const CLOSE_CALL_GAP_GAIN = 0.04;
+const PERFECT_ARC_GAP_GAIN = 0.08;
+const AUTO_SAVE_GAP_GAIN = 0.1;
+const MISSION_CHECK_SEC = 0.25;
 const CHARGE_DURATION_SEC = 3.5;
 const CHARGE_SPEED_MULT = 1.2;
 const MAGNET_DURATION_SEC = 8.0;
@@ -234,6 +245,25 @@ export interface SimulationState {
   maxCombo: number;
   closeCalls: number;
   perfectArcs: number;
+  // BULL MARKET, saves, smashes, slides
+  bullMarketTimer: number;
+  bullMarketCount: number;
+  marketCoinsStart: number;
+  nextMarketAt: number;
+  smashesThisCharge: number;
+  smashesOneCharge: number;
+  slides: number;
+  saves: number;
+  // Visible bear: eased on-screen gap + lunge surge
+  bearVis: number;
+  prevBearVis: number;
+  bearLunge: number;
+  // Best distance flag (metres, 0 = none) and missions
+  bestDistance: number;
+  prevDistanceForFlag: number;
+  missionsActive: string[];
+  missionsDone: string[];
+  missionClock: number;
   chargeMeter: number;
   chargeTimer: number;
   hasShield: boolean;
@@ -420,12 +450,14 @@ export function getBearChaseX(sim: SimulationState, alpha = 1): number {
   const bullAnchorX = getBullAnchorX(sim, alpha);
   const ws = getDrawScale(sim);
   const bullWidthPx = clipWorldW(sim.clips.run) * ws;
-  const interpGap = sim.prevGap + (sim.gap - sim.prevGap) * alpha;
+  const interpGap = sim.prevBearVis + (sim.bearVis - sim.prevBearVis) * alpha;
   const swipeOff = (sim.clips['bear-run'].swipeStart?.bearOffsetX_worldUnits ?? -188) * ws;
   const extra = Math.max(0, interpGap - CLAW_TRIGGER_GAP);
   // A bigger bear grows around its centre, so shift it back to keep its front edge where the 1x bear's was
   const growShift = 0.34 * clipWorldW(sim.clips['bear-run']) * ws * Math.max(0, sim.config.bearScale - 1);
-  return bullAnchorX + swipeOff - extra * bullWidthPx * 1.5 - growShift;
+  // Lunge: on a stumble the bear surges toward the bull, then settles back to its new gap
+  const lungeShift = sim.bearLunge * bullWidthPx * 0.38;
+  return bullAnchorX + swipeOff - extra * bullWidthPx * 1.5 - growShift + lungeShift;
 }
 
 export function getBearWorldScale(sim: SimulationState): number {
@@ -552,6 +584,22 @@ export function createSimulation(
     maxCombo: 1,
     closeCalls: 0,
     perfectArcs: 0,
+    bullMarketTimer: 0,
+    bullMarketCount: 0,
+    marketCoinsStart: 0,
+    nextMarketAt: BULL_MARKET_EVERY,
+    smashesThisCharge: 0,
+    smashesOneCharge: 0,
+    slides: 0,
+    saves: 0,
+    bearVis: 1,
+    prevBearVis: 1,
+    bearLunge: 0,
+    bestDistance: 0,
+    prevDistanceForFlag: 0,
+    missionsActive: [],
+    missionsDone: [],
+    missionClock: 0,
     chargeMeter: 0,
     chargeTimer: 0,
     hasShield: false,
@@ -938,6 +986,7 @@ export function triggerCharge(sim: SimulationState, eventsOut?: SimStepEvents): 
   if (!playing || sim.chargeMeter < CHARGE_MAX || sim.chargeTimer > 0) return false;
 
   sim.chargeMeter = 0;
+  sim.smashesThisCharge = 0;
   sim.chargeTimer = CHARGE_DURATION_SEC;
   sim.shakeTimer = 0.14;
   sim.shakeDuration = 0.14;
@@ -984,6 +1033,7 @@ export function triggerStumble(
   sim.comboTimer = 0;
 
   sim.gap = Math.max(0, sim.gap - sim.config.hitGapCost);
+  sim.bearLunge = 1;
 
   if (sim.gap <= 0.0001) {
     sim.gap = 0;
@@ -1163,6 +1213,20 @@ export function restartRun(
   sim.maxCombo = 1;
   sim.closeCalls = 0;
   sim.perfectArcs = 0;
+  sim.bullMarketTimer = 0;
+  sim.bullMarketCount = 0;
+  sim.marketCoinsStart = 0;
+  sim.nextMarketAt = BULL_MARKET_EVERY;
+  sim.smashesThisCharge = 0;
+  sim.smashesOneCharge = 0;
+  sim.slides = 0;
+  sim.saves = 0;
+  sim.bearVis = 1;
+  sim.prevBearVis = 1;
+  sim.bearLunge = 0;
+  sim.prevDistanceForFlag = 0;
+  sim.missionsDone = [];
+  sim.missionClock = 0;
   sim.chargeMeter = 0;
   sim.chargeTimer = 0;
   sim.hasShield = false;
@@ -1340,6 +1404,7 @@ function awardCoinValue(
   isGoldBar: boolean,
   eventsOut: SimStepEvents,
 ): void {
+  if (sim.bullMarketTimer > 0) value *= 2; // BULL MARKET: every coin (and gold bar) is worth double
   sim.coins += value;
   sim.comboTimer = COMBO_WINDOW_SEC;
   const prevCombo = sim.combo;
@@ -1357,6 +1422,20 @@ function awardCoinValue(
 
   sim.gap = Math.min(1, sim.gap + (isGoldBar ? GOLD_BAR_GAP_GAIN : COIN_GAP_GAIN));
   eventsOut.comboForSound = sim.combo;
+
+  // BULL MARKET trigger
+  if (sim.bullMarketTimer <= 0 && sim.coins >= sim.nextMarketAt) {
+    sim.bullMarketTimer = BULL_MARKET_SEC;
+    sim.bullMarketCount++;
+    sim.marketCoinsStart = sim.coins;
+    sim.nextMarketAt = sim.coins + BULL_MARKET_EVERY;
+    const ws = getDrawScale(sim);
+    spawnPopup(sim.popupPool, getBullAnchorX(sim, 1), getGroundY(sim) - 190 * ws, 'BULL MARKET!', '10 S · DOUBLE COINS', '#F2B24A');
+    sim.shakeTimer = 0.2;
+    sim.shakeDuration = 0.2;
+    sim.shakeAmp = 4;
+    pushSoundEvent(eventsOut, 'goldBar');
+  }
 
   if (isGoldBar) {
     pushSoundEvent(eventsOut, 'goldBar');
@@ -1379,6 +1458,43 @@ function findCoinGroup(sim: SimulationState, groupId: number): CoinGroup | null 
 /**
  * Advance simulation by one fixed timestep dt (1/60 s).
  */
+function checkMissions(sim: SimulationState): void {
+  if (sim.missionsActive.length === 0) return;
+  if (sim.state === 'CAUGHT' || sim.state === 'CAUGHT_HOLD') return;
+  const stats: MissionStats = {
+    coins: sim.coins,
+    closeCalls: sim.closeCalls,
+    perfectArcs: sim.perfectArcs,
+    secNoHit: sim.hitsLanded === 0 ? sim.director.time : sim.sinceLastHitSec,
+    distance: sim.distanceScore,
+    score: getTotalScore(sim),
+    smashesOneCharge: sim.smashesOneCharge,
+    slides: sim.slides,
+    markets: sim.bullMarketCount,
+    saves: sim.saves,
+  };
+  for (let i = 0; i < sim.missionsActive.length && i < MISSION_SLOTS; i++) {
+    const id = sim.missionsActive[i];
+    if (sim.missionsDone.indexOf(id) >= 0) continue;
+    const m = getMission(id);
+    if (!m) continue;
+    if (m.value(stats) >= m.target) {
+      sim.missionsDone.push(id);
+      sim.coins += MISSION_BONUS_COINS;
+      sim.coinScore += MISSION_BONUS_COINS;
+      const ws = getDrawScale(sim);
+      spawnPopup(
+        sim.popupPool,
+        getBullAnchorX(sim, 1),
+        getGroundY(sim) - 215 * ws,
+        'MISSION DONE',
+        `${m.short} · +${MISSION_BONUS_COINS}`,
+        '#2FD27A',
+      );
+    }
+  }
+}
+
 export function stepSimulation(
   sim: SimulationState,
   input: SimInput,
@@ -1398,6 +1514,7 @@ export function stepSimulation(
   }
 
   // Save previous values for interpolation
+  sim.prevDistanceForFlag = sim.distanceScore;
   sim.prevScrollDistance = sim.scrollDistance;
   sim.prevDuckSquashTimer = sim.duckSquashTimer;
   sim.prevStumbleSquashTimer = sim.stumbleSquashTimer;
@@ -1436,6 +1553,44 @@ export function stepSimulation(
   if (sim.chargeTimer > 0) sim.chargeTimer = Math.max(0, sim.chargeTimer - dt);
   if (sim.magnetTimer > 0) sim.magnetTimer = Math.max(0, sim.magnetTimer - dt);
   if (sim.speedBurstTimer > 0) sim.speedBurstTimer = Math.max(0, sim.speedBurstTimer - dt);
+  if (sim.bullMarketTimer > 0) {
+    sim.bullMarketTimer = Math.max(0, sim.bullMarketTimer - dt);
+    if (sim.bullMarketTimer === 0) {
+      const ws = getDrawScale(sim);
+      spawnPopup(
+        sim.popupPool,
+        getBullAnchorX(sim, 1),
+        getGroundY(sim) - 190 * ws,
+        'MARKET CLOSED',
+        `+${sim.coins - sim.marketCoinsStart} COINS`,
+        '#F2B24A',
+      );
+    }
+  }
+
+  // Visible bear: it surges at you when you slip (fast) and falls back when you play clean (slow)
+  sim.prevBearVis = sim.bearVis;
+  if (sim.bearLunge > 0) sim.bearLunge = Math.max(0, sim.bearLunge - dt / 0.4);
+  {
+    const diff = sim.gap - sim.bearVis;
+    const rate = diff < 0 ? 9 : 2.4;
+    sim.bearVis += diff * Math.min(1, dt * rate);
+    if (Math.abs(sim.gap - sim.bearVis) < 0.0005) sim.bearVis = sim.gap;
+  }
+
+  // Passing your best distance: the flag goes behind you and the run celebrates once
+  if (sim.bestDistance > 20 && sim.distanceScore >= sim.bestDistance) {
+    const ws = getDrawScale(sim);
+    spawnPopup(sim.popupPool, getBullAnchorX(sim, 1), getGroundY(sim) - 200 * ws, 'BEST DISTANCE!', 'YOU BEAT YOUR FLAG', '#2FD27A');
+    sim.bestDistance = -sim.bestDistance;
+  }
+
+  // Missions (checked 4x per second)
+  sim.missionClock += dt;
+  if (sim.missionClock >= MISSION_CHECK_SEC) {
+    sim.missionClock = 0;
+    checkMissions(sim);
+  }
 
   // Combo decay window (1.2 s)
   if (sim.comboTimer > 0) {
@@ -1464,8 +1619,9 @@ export function stepSimulation(
   }
   const swipeMult = sim.swipeSpeedDipTimer > 0 ? CLAW_SPEED_MULT : 1.0;
   const chargeMult = sim.chargeTimer > 0 ? CHARGE_SPEED_MULT : 1.0;
+  const marketMult = sim.bullMarketTimer > 0 ? BULL_MARKET_SPEED_MULT : 1.0;
   sim.speedMultiplier =
-    Math.min(stumbleMult, swipeMult) * sim.pace * chargeMult * sim.locationSpeedMult;
+    Math.min(stumbleMult, swipeMult) * sim.pace * chargeMult * marketMult * sim.locationSpeedMult;
 
   const inPlayState =
     sim.state === 'RUN' ||
@@ -1963,6 +2119,7 @@ export function stepSimulation(
                 grp.resolved = true;
                 grp.active = false;
                 sim.perfectArcs++;
+                sim.gap = Math.min(1, sim.gap + PERFECT_ARC_GAP_GAIN);
                 sim.slowMoTimer = SLOW_MO_DURATION_SEC;
                 spawnPopup(sim.popupPool, bullCx, hb.y - 12 * worldScale, 'PERFECT!', '+100', '#2FD27A');
                 pushSoundEvent(eventsOut, 'perfectArc');
@@ -2025,6 +2182,8 @@ export function stepSimulation(
           sim.shakeTimer = 0.1;
           sim.shakeDuration = 0.1;
           sim.shakeAmp = 5;
+          sim.smashesThisCharge++;
+          if (sim.smashesThisCharge > sim.smashesOneCharge) sim.smashesOneCharge = sim.smashesThisCharge;
           spawnPopup(sim.popupPool, r.x + r.w * 0.5, r.y - 10 * worldScale, 'SMASH!', '', '#F2B24A');
           pushSoundEvent(eventsOut, 'smash');
           eventsOut.vibrateMs = 35;
@@ -2048,6 +2207,28 @@ export function stepSimulation(
           spawnPopup(sim.popupPool, bullCx, hb.y - 14 * worldScale, 'SHIELDED!', 'NO DAMAGE', '#F2B24A');
           pushSoundEvent(eventsOut, 'shieldBreak');
           eventsOut.vibrateMs = 45;
+          break;
+        }
+
+        // CHARGE auto-save: a FULL ring is a life. The ring is spent, the obstacle is smashed, the run goes on.
+        if (sim.chargeMeter >= CHARGE_MAX && sim.chargeTimer <= 0) {
+          sim.chargeMeter = 0;
+          sim.invulnTimer = 0.7;
+          sim.saves++;
+          sim.gap = Math.min(1, sim.gap + AUTO_SAVE_GAP_GAIN);
+          o.hit = true;
+          o.active = false;
+          spawnDebrisBurst(sim.debrisPool, r.x + r.w * 0.5, r.y + r.h * 0.5, debrisColors(o.kind), worldScale, () =>
+            nextRand(sim),
+          );
+          sim.shakeTimer = 0.16;
+          sim.shakeDuration = 0.16;
+          sim.shakeAmp = 6;
+          sim.whiteFlashTimer = 0.12;
+          sim.prevWhiteFlashTimer = 0.12;
+          spawnPopup(sim.popupPool, bullCx, hb.y - 14 * worldScale, 'SAVED!', 'CHARGE SPENT', '#F2B24A');
+          pushSoundEvent(eventsOut, 'shieldBreak');
+          eventsOut.vibrateMs = 50;
           break;
         }
 
@@ -2077,8 +2258,10 @@ export function stepSimulation(
           }
         } else if (r.x + r.w < hb.x) {
           o.cleared = true;
+          if (isOverheadObstacle(o.kind) && o.minClearance < Infinity) sim.slides++;
           if (o.minClearance <= closeCallMaxPx && sim.chargeTimer <= 0) {
             sim.closeCalls++;
+            sim.gap = Math.min(1, sim.gap + CLOSE_CALL_GAP_GAIN);
             spawnPopup(sim.popupPool, bullCx, hb.y - 14 * worldScale, 'CLOSE!', '+25', '#F2B24A');
             pushSoundEvent(eventsOut, 'closeCall');
           }

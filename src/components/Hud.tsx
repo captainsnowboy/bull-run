@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { getLocationDef, getRankForScore, makeRunCode } from '../game/meta';
+import { getMission } from '../game/missions';
 import { shareOrDownloadCard } from '../game/shareCard';
 import type { EnvName } from '../game/world';
 
@@ -17,6 +18,12 @@ export interface RunResultSummary {
   perfectArcs: number;
   env: EnvName;
   isDaily: boolean;
+  missionsDone: string[];
+  attempt: number;
+  saves: number;
+  markets: number;
+  bestDistanceBeaten: boolean;
+  band: string;
 }
 
 export interface HudProps {
@@ -31,6 +38,8 @@ export interface HudProps {
   magnetSec: number;
   chargeActive: boolean;
   fasterCueActive?: boolean;
+  marketSec?: number;
+  attempt?: number;
   getSceneSnapshot?: () => HTMLCanvasElement | null;
   env: EnvName;
   isDaily: boolean;
@@ -164,7 +173,7 @@ export function Hud(p: HudProps) {
               </div>
 
               {/* Active Buff badges (Shield / Magnet / Charge / Daily) */}
-              {(p.hasShield || p.magnetSec > 0 || p.chargeActive || p.isDaily) && (
+              {(p.hasShield || p.magnetSec > 0 || p.chargeActive || p.isDaily || (p.marketSec ?? 0) > 0) && (
                 <div className="flex flex-wrap items-center gap-1">
                   {p.hasShield && (
                     <span className="chip !border-[var(--gold)] !px-2 !py-0.5 !text-[9px] !text-[var(--gold)]">
@@ -179,6 +188,11 @@ export function Hud(p: HudProps) {
                   {p.chargeActive && (
                     <span className="chip !border-[var(--gold)] !bg-[var(--bronze)] !px-2 !py-0.5 !text-[9px] !text-[var(--ink)]">
                       CHARGE
+                    </span>
+                  )}
+                  {(p.marketSec ?? 0) > 0 && (
+                    <span className="chip pulse-slow !border-[var(--gold)] !bg-[var(--gold)] !px-2 !py-0.5 !text-[9px] !text-[var(--ink)] tabular-nums">
+                      BULL MARKET {Math.ceil(p.marketSec ?? 0)}S · 2×
                     </span>
                   )}
                   {p.isDaily && (
@@ -210,6 +224,11 @@ export function Hud(p: HudProps) {
               </div>
               {danger && (
                 <div className="stamp pulse-slow mt-1.5 !px-2 !py-0.5 !text-[11px]">BEAR CLOSE</div>
+              )}
+              {p.introActive && (p.attempt ?? 0) > 1 && (
+                <div className="animate-card mt-1.5 rounded-full border border-[var(--gold)] bg-[rgba(14,13,12,0.88)] px-2.5 py-0.5 f-plex text-[10px] font-semibold tracking-[0.16em] text-[var(--gold)]">
+                  ATTEMPT {p.attempt}
+                </div>
               )}
             </div>
 
@@ -344,6 +363,43 @@ export function Hud(p: HudProps) {
                 RANK: {getRankForScore(p.result.score).title} · {locDef.name}
                 {p.result.isDaily ? ' · DAILY' : ''}
               </div>
+
+              {/* Run notes: band reached, attempt, saves, missions */}
+              <div className="f-plex mt-1 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[9px] font-semibold tracking-[0.12em] text-[var(--newsprint)]/80">
+                <span>REACHED {p.result.band}</span>
+                <span className="text-[var(--bronze)]">·</span>
+                <span>ATTEMPT {p.result.attempt}</span>
+                {p.result.saves > 0 && (
+                  <>
+                    <span className="text-[var(--bronze)]">·</span>
+                    <span className="text-[var(--gold)]">SAVED ×{p.result.saves}</span>
+                  </>
+                )}
+                {p.result.markets > 0 && (
+                  <>
+                    <span className="text-[var(--bronze)]">·</span>
+                    <span className="text-[var(--gold)]">BULL MARKET ×{p.result.markets}</span>
+                  </>
+                )}
+                {p.result.bestDistanceBeaten && (
+                  <>
+                    <span className="text-[var(--bronze)]">·</span>
+                    <span className="text-[var(--ticker)]">BEST DISTANCE</span>
+                  </>
+                )}
+              </div>
+              {p.result.missionsDone.length > 0 && (
+                <div className="mt-1 flex flex-wrap items-center justify-center gap-1">
+                  {p.result.missionsDone.map((id) => (
+                    <span
+                      key={id}
+                      className="f-plex rounded-full border border-[var(--ticker)] bg-[rgba(47,210,122,0.14)] px-2 py-0.5 text-[9px] font-semibold tracking-[0.1em] text-[var(--ticker)]"
+                    >
+                      ✓ {getMission(id)?.short ?? id} +20
+                    </span>
+                  ))}
+                </div>
+              )}
 
               {/* 4-cell breakdown */}
               <div className="mt-2.5 grid grid-cols-4 gap-1.5 [@media(max-height:480px)]:mt-1.5">
